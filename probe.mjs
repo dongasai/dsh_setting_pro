@@ -817,6 +817,8 @@ globalThis.document = fakeDocument;
 const machineRouteState = { name: '测试机' };
 /** 假 `/status` 的忙闲：探针改它 + 手动触发轮询，就能验「运行中」指示的出现/消失。 */
 const statusRouteState = { busy: false, runningCount: 0, sessions: [], armed: false };
+/** `/status` 请求记录：用来断言「常驻排程徽标的轮询在 apply 里就起了，不靠设置页」。 */
+const statusRequests = [];
 /** 假 `/setting-pro/version` 的载荷（可控，用来测 logo 上的更新箭头）与请求记录。 */
 const versionRouteState = {
 	payload: {
@@ -847,6 +849,7 @@ globalThis.fetch = async (url) => {
 	});
 	if (target.startsWith('/setting-pro/machine')) return json({ name: machineRouteState.name, path: '/tmp/x/setting-pro.json', error: null, maxLength: 64 });
 	if (target.startsWith('/setting-pro/status')) {
+		statusRequests.push(target);
 		return json({
 			supported: false,
 			machineName: machineRouteState.name,
@@ -988,6 +991,53 @@ check('品牌区: 机器名允许收缩（min-width:0 + shrink 1），否则长�
 check('品牌区: 机器名行高不超过官方 24px 行盒', /\.dspro_brandName\{[^}]*line-height:24px/.test(clientSource));
 const findLabel = () => fakeDocument.body.querySelectorAll('.dspro_machine')[0] ?? null;
 check('品牌区: 顶替成功时不再画 DOM 兜底那一行（避免重复）', findLabel() === null);
+
+// —— logo 上的「已排程重启」徽标（0.11.0 移除「运行中」后补回的排程专用提示）——
+// 关键回归：设置页**一次都没渲染**（假 React 的 useEffect 是空操作），徽标也必须能出现 ——
+// 排程状态由 apply 里那份常驻 `/status` 轮询带进来，不靠设置页那两份 2s 轮询。
+const armBadge = () => fakeDocument.body.querySelectorAll('.dspro_armBadge')[0] ?? null;
+const brandIdentityNode = fakeDocument.__brandRow.querySelector('[class*="_brandIdentity"]');
+const updateArrowNode = () => fakeDocument.body.querySelectorAll('.dspro_update')[0] ?? null;
+check('排程徽标: apply 里就拉了一次 /status（不依赖设置页）', statusRequests.length > 0);
+check('排程徽标: 没排程时不画', armBadge() === null);
+
+clientModule.probe.hostStatusStore.set({ armed: true, busy: false, quietMs: 4200, runningCount: 0 });
+await new Promise((resolve) => setTimeout(resolve, 200)); // 等 120ms 防抖
+const armedBadge = armBadge();
+check('排程徽标: 排程时画在品牌身份之后', armedBadge !== null && brandIdentityNode !== null
+	&& brandIdentityNode.nextElementSibling === armedBadge);
+equal('排程徽标: 文案复用字典里的「已排程」', armedBadge === null ? null : armedBadge.textContent, '已排程');
+check('排程徽标: 悬停给出「已静默 N 秒 / 10 秒」',
+	armedBadge !== null && String(armedBadge.getAttribute('title')).includes('已静默 4 秒'));
+check('排程徽标: 读屏也能拿到同一句说明',
+	armedBadge !== null && armedBadge.getAttribute('aria-label') === armedBadge.getAttribute('title'));
+check('排程徽标: 「有更新」箭头排在徽标后面（两个都在时不打架）',
+	armBadge() !== null && updateArrowNode() !== null && armBadge().nextElementSibling === updateArrowNode());
+
+clientModule.probe.hostStatusStore.set({ armed: true, busy: true, quietMs: 0, runningCount: 2 });
+await new Promise((resolve) => setTimeout(resolve, 200));
+check('排程徽标: 忙时悬停换成「仍有 N 个会话」',
+	armBadge() !== null && String(armBadge().getAttribute('title')).includes('仍有 2 个会话'));
+
+clientModule.probe.hostStatusStore.set(null);
+await new Promise((resolve) => setTimeout(resolve, 200));
+check('排程徽标: 状态未知（null）时不画，也不凭空吓人', armBadge() === null);
+
+clientModule.probe.hostStatusStore.set({ armed: false, busy: false, quietMs: 0, runningCount: 0 });
+await new Promise((resolve) => setTimeout(resolve, 200));
+check('排程徽标: 取消排程后撤掉', armBadge() === null);
+check('排程徽标: 常驻轮询挂在 apply（注释与 effect 名都在）',
+	/setting-pro: host status source \(scheduled-restart badge\)/.test(clientSource));
+// CSS 是拼出来的（`'.' + ARM_CLASS + '{…'`），源码里没有整段 `.dspro_armBadge{…}`，
+// 所以先把那一段属性串抓出来再断言（别用字面量正则，会永远匹配不上）。
+const armCssMatch = /ARM_CLASS \+ '\{([^']*)'/.exec(clientSource);
+const armCssText = armCssMatch === null ? '' : armCssMatch[1];
+check('排程徽标: 用主题 warn token（不写死色值）',
+	armCssText.includes('background:var(--dsw-alias-state-warn-tertiary)')
+	&& armCssText.includes('color:var(--dsw-alias-state-warn-primary)')
+	&& !/#[0-9a-f]{3,8}/iu.test(armCssText));
+check('排程徽标: 11px / 16px 行高，不撑破官方 24px 品牌行',
+	armCssText.includes('font-size:11px') && armCssText.includes('line-height:16px'));
 
 // 清空名字 → 占位撤掉，官方 logo 回来
 machineRouteState.name = '';

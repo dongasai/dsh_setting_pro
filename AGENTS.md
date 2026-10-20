@@ -21,7 +21,8 @@
 2. 提供**重启 dsh** 与**空闲后重启 dsh**，让 Host 半边插件的改动不必离开界面就能生效；
 3. 在界面上补两处官方没有的**只读信息**：机器名字顶替品牌区、
    以及输入框下方「性能与用量」那一行旁边的**「供应商 · 模型 · 思考档位」**；
-   另有 logo 处的**更新箭头**（所选通道有新版本时出现，向上）。
+   另有 logo 处的**更新箭头**（所选通道有新版本时出现，向上）与**排程徽标**
+   （空闲后重启已排程时出现，warn 色「已排程」；2026-10-19 用户报「排程重启时 logo 处没有提示」后补的）。
    （原先还有一处「运行中」状态指示，2026-10-19 按用户要求**整体移除**，见 CHANGELOG）；
 4. 让运维入口**可关**：这三个重启工具能不能被模型看到，是设置页上的一个勾选框（即时生效、状态文件持久）。
 
@@ -34,9 +35,9 @@
 | 半边 | 文件 | 干什么 |
 | --- | --- | --- |
 | Host | [index.js](index.js) | 七条 HTTP 路由（status/restart/schedule/cancel/version/machine/agent-tools）+ 三个模型工具（带**网关注册/注销**） + 重启引擎：用 **cgroup 叶子**判定宿主与单元名、空闲闸、把重启交给游离的 systemd 临时单元；状态里带 `startedAt`/`uptimeMs`/`dshVersion`/`machineName`/`runningSessions`（标题按 sessionId 缓存 30s，因为 `sessionTitle.get` 每次折全量事件）；版本检查查 npm dist-tags（缓存 6h）；机器名字与「开放给 agent」开关落 `$DSH_HOME/setting-pro.json`（一个文件两个键，共用同一套合并写） |
-| 浏览器 | [client.js](client.js) | 注入覆盖面板几何的 CSS、注册 `settings.section` 页（**三个分区 UI / Host / Agent**：尺寸三行 + 机器名字行 + 那一行开关｜Host 运维三行〔重启 / 空闲后重启 / 取消〕+ DSH 版本块｜开放给 agent）、轮询 Host 状态（设置页那两块共用一份 2s 轮询）、`apply()` 里起一份版本轮询（5 分钟，设置页与 logo 箭头共用）、忙时二次确认、重连后按 `bootId` 判断「重启完成」。界面挂载各用一种官方机制，**判据都在硬性约束里，这里不重述**：品牌区顶替〔约束 18，失败退 DOM 兜底 19〕、那一行的模型格走 **list 槽并列**〔约束 22，数据源与时序 23〕 |
+| 浏览器 | [client.js](client.js) | 注入覆盖面板几何的 CSS、注册 `settings.section` 页（**三个分区 UI / Host / Agent**：尺寸三行 + 机器名字行 + 那一行开关｜Host 运维三行〔重启 / 空闲后重启 / 取消〕+ DSH 版本块｜开放给 agent）、轮询 Host 状态（设置页那两块共用一份 2s 轮询；`apply()` 里另起一份 **5s** 轮询给 logo 的排程徽标用）、`apply()` 里起一份版本轮询（5 分钟，设置页与 logo 箭头共用）、忙时二次确认、重连后按 `bootId` 判断「重启完成」。界面挂载各用一种官方机制，**判据都在硬性约束里，这里不重述**：品牌区顶替〔约束 18，失败退 DOM 兜底 19〕、那一行的模型格走 **list 槽并列**〔约束 22，数据源与时序 23〕 |
 | 装配 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | patch 插入条目 `id: setting-pro`；`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 `platform` / `immediately` / `inject` |
-| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ 产物形状，共 386 项；**不会真的重启、不出网、不写真实状态文件** |
+| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ 产物形状，共 399 项；**不会真的重启、不出网、不写真实状态文件** |
 
 浏览器半边仍由 `@deepseek-ai/dsh-client-modules` 扫描 Host loader 条目、挑出声明了 `dsh.client` 的包后送进浏览器 ——
 `index.js` 里 `export const inject` / `apply` 的**存在本身**就是那条 loader 条目。
@@ -59,6 +60,7 @@ graph TD
     C --> MACH["机器名字行<br/>输入 + 保存/清除"]
     C --> LABEL["品牌区顶替（priority -1）<br/>失败才退回 DOM 小字"]
     C --> UPD["logo 处更新箭头（向上）<br/>仅当所选通道有新版本"]
+    C --> ARM["logo 处排程徽标（已排程）<br/>apply 里 5s /status 轮询"]
     C --> DOCK["composer dock 并列一格<br/>供应商 · 模型 · 思考档位（只读）"]
     OPS -->|"fetch JSON"| H
     VER -->|"GET /setting-pro/version"| H
@@ -100,8 +102,8 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 | 文件 | 角色 | 关键锚点 |
 | --- | --- | --- |
 | [index.js](index.js) | Host 半边 | `parseServiceUnit` / `resolveUnit` / `describeHost`（**能不能重启的判据**）/ `detectSupervisor`（仅展示用）/ `restartUnitArgv` / `createIdleWatch` / `formatDuration` / `parseVersion` / `compareVersions` / `resolveDshVersion` / `summariseVersions` / `createVersionChecker` / `stateFilePath` / `sanitizeMachineName` / `createMachineStore` / **`describeRunningSession`**（纯函数，探针直接测）、`runningSessions()`（`basename(header.cwd)` + 可选 `sessionTitle` + `TITLE_TTL_MS` 缓存）、`createRestartControl`（可注入 `machine` store，探针用假 fs）、`registerRoutes`、**`createToolGate`（网关注册/注销 + 实时视图）**、**`describeAgentTools`**（纯函数）、`registerTools`（改收 `register` 回调）、`inject`、`apply` |
-| [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **更新箭头**）、`fetchStatus`**、**`versionStore`/`startVersionSource`/`updateAvailable`**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
-| [probe.mjs](probe.mjs) | 静态回归探针 | **386 项 / 16 类**，写在 15 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 15）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛） |
+| [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **排程徽标** + 更新箭头）、`fetchStatus`**、**`startStatusSource`（apply 里的 5s `/status` 轮询，给排程徽标用）、`ARM_CLASS`**、**`versionStore`/`startVersionSource`/`updateAvailable`**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
+| [probe.mjs](probe.mjs) | 静态回归探针 | **399 项 / 16 类**，写在 15 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 15）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 设计取舍（正文十一节，`grep -c '^## ' IMPLEMENTATION.md` → 12 含末尾「相关文件」） | 为什么用两个属性选择器覆盖几何、为什么不自己拉起进程、npx 判据坑、为什么看所有 dist-tag、为什么当前版本要先 realpath、为什么机器名用槽位 priority、那一行为什么并列而不顶替官方选择器、工具开关为什么能即时生效、一次「点重启」的完整路径、设置页为什么按读者分三栏、通道为什么在 Host 算而缓存只存 raw、logo 箭头为什么把轮询提到 apply |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch | `insert: [{id: setting-pro, name: '@dongasai/dsh-setting-pro'}]` |
 | [package.json](package.json) | manifest | `dsh.bundle.patch`、`dsh.client.{platform,immediately,inject}` |
@@ -146,7 +148,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 ## 测试策略
 
 **没有前端测试环境，也没有真的重启可以在仓库里跑通**：能自动验的只有宿主侧纯逻辑与契约，
-那正是 `probe.mjs` 覆盖的 **16 类**（386 项，含「探针自己与环境隔离」这一条），分布在 15 个 `#region` 区块里
+那正是 `probe.mjs` 覆盖的 **16 类**（399 项，含「探针自己与环境隔离」这一条），分布在 15 个 `#region` 区块里
 （`grep -c '^// #region' probe.mjs` → 15，其中第 8 块之后紧跟一块 `8b`）。**类号与区块号不是一一对应**，
 照实际位置说：第 13 类（左上角显示）写在第 8 块内部；第 16 类（文档自洽）与第 14 类同在区块 13，
 而第 14 类的**客户端**断言反而写在区块 14 里面。
@@ -186,6 +188,10 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
     ② 兜底：让品牌注册抛错（模拟占位失败），名字应退回「品牌行之后」的小字 ——
     含**回归断言「logo 行里有 button 也要能命中」**（2026-10-17 的 bug）、不插到 topStrip、
     名字只走 `textContent`、改名即时更新、卸载后撤节点；
+    ③ **排程徽标**：假 `/status` 喂 `armed: true` 后品牌行里出现 `.dspro_armBadge`（文案「已排程」、
+    悬停/aria 带「已静默 N 秒 / 10 秒」、忙时换成「仍有 N 个会话」、与更新箭头顺序为徽标在前），
+    `armed: false` 或状态未知（`null`）时撤掉；再断言 apply 里那份 5s 轮询**在设置页一次都没渲染时**
+    也发过 `/status`（这是「关掉设置页还能看到」的回归），以及 warn token 与 11/16px 行高；
 14. **重启工具网关**（是否开放给 agent）：`describeAgentTools` 五种组合（开+已注册 / 关+未注册 / 网关没挂上=未知 /
     开了没挂上 / 关着却还挂着 —— 后两种都必须写「不一致」并带原因）；`createMachineStore` 的**一个文件两个键**
     （改名字不抹开关、改开关不抹名字、落盘 JSON 两键都在；`agentTools` 非布尔按缺省=开并记 error、
@@ -216,8 +222,9 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 **探针刻意不触发真实重启**：只有本进程不在 systemd 服务里时才测「force 也会被 501 拒绝」那条；
 在真服务里跑探针同样安全（排程后立刻取消并 dispose）。
 
-命令行证明不了的部分，照 README 的清单在界面上核：尺寸三条 + Host 分区三条
-（点重启会真的重启，需你本人点）+ Agent 分区一条 + 分区本身三条 + 机器名字三条
+命令行证明不了的部分，照 README 的清单在界面上核：尺寸三条 + Host 分区四条
+（点重启会真的重启，需你本人点；第四条是「排程后关掉设置页，logo 旁仍有『已排程』徽标」）
++ Agent 分区一条 + 分区本身三条 + 机器名字三条
 + 那一行的模型格四条（官方两条仍在、悬停三行、改模型后跟上、开关关掉即消失）
 + DSH 版本四条（当前版本 / 通道切换 / 有新版本提示 / logo 箭头）。
 
@@ -357,7 +364,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   动机器名 / logo 标签看 18–20，动状态文件读写看 21，动那一行的模型格看 22–23，动「开放给 agent」开关看 24，
   动版本判定看 25，改 `status()` 字段看 26，**动 `probe.mjs` 看 27**，**把任何显示改成 React 槽位组件看 28**。
 - **新增硬性约束要同时改三处**：本文件那条的编号、上面这条「改哪一半看哪几条」的编号区间、README「相关文件」里「N 条硬性约束」的计数（2026-10-18 加约束 28 时就漏了后两处）。
-- 改完**必须**跑 `node probe.mjs`（386 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
+- 改完**必须**跑 `node probe.mjs`（399 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
   **不证明重启真的能成功、也不真的查 registry / 不真的写状态文件**（分别用假 ctx、假 fetch、假 fs）。
 - 本会话的 bash 在 bwrap 沙箱里：`systemctl --user` 连不上 user bus（`Failed to connect to bus`），
   `/proc/<宿主 pid>` 也看不到。所以**不要在沙箱里试着重启 dsh** —— 这也是本插件必须把重启放在
@@ -414,9 +421,15 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   删完顺手踩到一个探针坑并记下：删断言时把 `for (const disposer of clientDisposers) disposer();`
   一起切掉了，于是第一轮 apply 的 30s 对齐定时器仍在跑、把节点插回第二节换上的假 DOM，
   让「兜底: 卸载后节点撤掉」变成**假失败** —— 已在原位补回并加注释说明为什么不能省。
-  数字：探针 430 → **386 项**（16 类）、字典 119 → **115** 键、`client.js` 2263 → **2262** 行。
+  数字：探针 430 → **386 项**（16 类）、字典 119 → **115** 键、`client.js` 2263 → **2262** 行（本条是那次改动的快照）。
   只改 `client.js` 与探针 → **刷新页面**即生效。
-- `2026-10-19T03:15:00+0800` · **设置页分 UI / Host / Agent 三栏** + **版本通道选择与 logo 更新箭头**。
-  要点：按**读者**分栏而非按存储位置；通道结论在 Host 现算但缓存只存 raw dist-tags（切通道零网络）；
-  版本轮询提到 `apply()`（组件只在设置页挂载，而箭头要常驻）。
-  **更早的条目**见 [CHANGELOG.md](CHANGELOG.md)，本文不再重复。
+- `2026-10-19T20:47:26+0800` · **logo 处补回「已排程重启」徽标**（用户报：「排程重启时，logo 处的提示没看到」）。
+  缘由：排程提示原先是「运行中」chip 的感叹号，20:05 那次整体移除后，**排程期间界面上没有任何常驻提示**；
+  用户排完程关掉设置页 / 刷新页面 / 由 agent 排程，就完全看不到「等一下要重启」。这不是把 chip 加回来，只补排程那一小块：
+  ① `startStatusSource()`：`apply()` 里起一份**独立 5s `/status` 轮询**写进 `hostStatusStore`（设置页那两份 2s
+  轮询只在设置页打开时跑，logo 不能靠它）；读失败保持上次结论，不把 `armed` 抹成 false。
+  ② `startBrandExtras()` 增加 `armNode`：`armed === true` 时在品牌身份后插 warn 色 `.dspro_armBadge`（文案复用
+  `scheduleArmed`，悬停/aria 复用 `opsArmed*`，**没新增字典键**），取消后撤掉；与更新箭头共存时顺序为
+  `身份 → 徽标 → 箭头`。
+  ③ 探针 386 → **399 项**：常驻轮询在 apply、无排程不画、忙/闲悬停、未知不画、取消即撤、warn token 与 11/16px 行高。
+  只改 `client.js` 与探针 → **刷新页面**即生效（Host 半边没动）。

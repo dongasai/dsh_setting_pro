@@ -110,6 +110,17 @@ window.__ModuleLoader__.load({
 		/** logo 上的「有更新」箭头（向上）。 */
 		const UPDATE_CLASS = 'dspro_update';
 		/**
+		 * logo 旁的「已排程重启」徽标。
+		 *
+		 * 为什么要有：排程状态原先靠左下角「运行中」chip 的感叹号表达，那一整块在 0.11.0
+		 * 按用户要求移除后，**排程期间界面上没有任何常驻提示** —— 用户排程后关掉设置页
+		 * （或刷新页面、由 agent 排程）就再也看不到「等一下要重启」。这里只在排程期间
+		 * 画一个 warn 色小徽标，不是把「运行中」整体加回来。
+		 */
+		const ARM_CLASS = 'dspro_armBadge';
+		/** 排程徽标的独立轮询间隔：设置页那 2s 轮询只在设置页打开时跑，logo 要常驻。 */
+		const ARM_POLL_MS = 5000;
+		/**
 		 * 「性能与用量」那一行（官方 list 槽 `conversation.composer.dock`）里我们自己的格子。
 		 *
 		 * 官方文档对 list 槽的说明：「a fresh id is added beside the shipped entries,
@@ -415,6 +426,9 @@ window.__ModuleLoader__.load({
 			// logo 上的更新箭头：warn 色、不占额外行高（品牌行只有 24px 行盒）。
 			'.' + UPDATE_CLASS + '{box-sizing:border-box;display:inline-flex;align-items:center;flex:none;margin-left:6px;color:var(--dsw-alias-state-warn-primary);cursor:help}',
 			'.' + UPDATE_CLASS + ' svg{display:block}',
+			// logo 旁的「已排程重启」徽标：warn 色的紧凑 pill，和「有更新」箭头同一档位置。
+			// 只占 16px 行高（品牌行是 24px 行盒）；`flex:none` 保证名字省略而不是徽标被挤掉。
+			'.' + ARM_CLASS + '{box-sizing:border-box;display:inline-flex;align-items:center;flex:none;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-primary);font-size:11px;font-weight:600;line-height:16px;white-space:nowrap;cursor:help;user-select:none;-webkit-user-select:none}',
 			// 「性能与用量」那一行里我们自己的格子：外观对齐官方 pill（同一档字号、同样的 hover 面）。
 			// 字号取官方 StatsPills 用的 `content-font-size-secondary - 1px`，跟着界面字号走。
 			'.' + MODEL_CLASS + '{box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;border:none;border-radius:999px;padding:1px 8px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}',
@@ -2028,12 +2042,51 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
-		 * 品牌行上的两件 DOM 小事（都属于「槽位做不到 / 做不到时」的补充）：
+		 * 常驻的 `/status` 来源：只为了让 logo 上的「已排程重启」徽标不看设置页脸色。
+		 *
+		 * 设置页那两份 2s 轮询（`useHostStatusPolling`）只在设置页打开时存在；用户排完程
+		 * 关掉设置页、刷新页面、或者由 agent 调 `dsh_restart_schedule` 排程时，那边一次都
+		 * 不会跑。所以这里在 `apply()` 里起一份**独立的**慢轮询（5s），把完整快照写进
+		 * 同一个 `hostStatusStore`：徽标读它，设置页也顺带读到更新鲜的 armed/busy。
+		 *
+		 * 读不到（Host 半边没加载 / 网络抖动）**保持上一次结论**，不把 armed 抹成 false ——
+		 * 一次失败就让徽标消失，比不显示更误导（用户会以为排程被取消了）。
+		 * @returns `{ dispose }`。
+		 */
+		function startStatusSource() {
+			let timer = null;
+			let disposed = false;
+
+			const read = async () => {
+				const result = await fetchStatus();
+				if (disposed) return;
+				if (result.payload === undefined) return;
+				hostStatusStore.set(result.payload);
+			};
+
+			timer = window.setInterval(() => {
+				void read();
+			}, ARM_POLL_MS);
+			void read();
+
+			return {
+				dispose() {
+					disposed = true;
+					if (timer !== null) window.clearInterval(timer);
+				}
+			};
+		}
+
+		/**
+		 * 品牌行上的三件 DOM 小事（都属于「槽位做不到 / 做不到时」的补充）：
 		 *
 		 *   ① **机器名兜底行**：`startBrandReplacement()` 占位失败（`mode === 'dom'`）时，
 		 *      在 logo 行**下面**插一行小字。
 		 *   ② **「有更新」箭头**：所选更新通道有新版本时，在品牌身份**后面**插一个向上的箭头。
-		 *      （原先这里还有 ③「运行中」指示，2026-10-19 按用户要求整体移除，见 CHANGELOG。）
+		 *   ③ **「已排程重启」徽标**：`/status` 里 `armed === true` 时，在品牌身份后面插一个
+		 *      warn 色「已排程」小 pill，悬停显示「已静默 N 秒 / 10 秒」或「仍有 N 个会话在运行」。
+		 *      （原先这里还有「运行中」指示，2026-10-19 按用户要求整体移除；排程提示是
+		 *      2026-10-19 按用户反馈补回来的**只针对排程**的那一小块，不是整块回归。）
 		 *
 		 * 锚点用**类名后缀**：官方 CSS Modules 是 `<hash>_logoRow` / `<hash>_brandIdentity`
 		 * （本机实测 `Xa_logoRow`），哈希每次构建会变、本地名稳定。再退到
@@ -2043,18 +2096,20 @@ window.__ModuleLoader__.load({
 		 * 而 **logo 行里就有收起/展开按钮** —— 等于把目标元素自己排除，永远找不到锚点。
 		 * **别再按有没有 button 筛。**
 		 *
-		 * 侧边栏折叠成 rail 时品牌身份不渲染，两样都不显示（与官方一致）；展开后自动回来。
+		 * 侧边栏折叠成 rail 时品牌身份不渲染，三样都不显示（与官方一致）；展开后自动回来。
 		 * React 重渲染会清掉我们的节点，所以用 MutationObserver + 30s 轮询重新对齐；
 		 * 文本一律 `textContent`（用户输入不进 HTML）。
-		 * @param t - 本插件的字典函数（运行指示的文案）。
+		 * @param t - 本插件的字典函数（排程徽标的文案与悬停）。
 		 * @returns `{ dispose }`。
 		 */
 		function startBrandExtras(t) {
 			let nameNode = null;
 			let updateNode = null;
+			let armNode = null;
 			let observer = null;
 			let domTimer = null;
 			let syncTimer = null;
+			let armHover = '';
 			const unsubscribes = [];
 
 			/** 找 logo 行；顺带判断当前是不是宽屏（品牌身份在不在）。 */
@@ -2080,6 +2135,12 @@ window.__ModuleLoader__.load({
 					updateNode = null;
 				}
 			};
+			const removeArm = () => {
+				if (armNode !== null) {
+					armNode.remove();
+					armNode = null;
+				}
+			};
 
 			/** 对齐 DOM：该有的有、该更新的更新、条件不成立的一律撤掉。 */
 			const sync = () => {
@@ -2103,10 +2164,35 @@ window.__ModuleLoader__.load({
 					if (row.nextElementSibling !== nameNode) row.insertAdjacentElement('afterend', nameNode);
 				}
 
-				// ② 「有更新」箭头（向上）：挂在品牌身份之后。
+				// ② 「已排程重启」徽标：只在 Host 的 `/status.armed === true` 时画。
+				// 文案复用字典里已有的 `scheduleArmed` 与 `opsArmed*`（不为一块小徽标新增对外文案）。
+				// 读不到状态（null / undefined）时**不画**：未知不等于「没排程」，但也不该凭空吓人。
+				const status = hostStatusStore.get();
+				const armed = status !== null && status !== undefined && status.armed === true;
+				if (!armed || identity === null) {
+					removeArm();
+				} else {
+					if (armNode === null || armNode.isConnected !== true) {
+						armNode = document.createElement('span');
+						armNode.className = ARM_CLASS;
+						armNode.setAttribute('data-plugin', '@dongasai/dsh-setting-pro');
+					}
+					const text = t('scheduleArmed');
+					if (armNode.textContent !== text) armNode.textContent = text;
+					// 悬停给出**实时**判据：空闲时是「已静默 N 秒 / 10 秒」，忙时是「仍有 N 个会话」。
+					armHover = status.busy === true
+						? t('opsArmedBusyPrefix') + String(status.runningCount ?? 0) + t('opsArmedBusySuffix')
+						: t('opsArmedPrefix') + String(Math.round((status.quietMs ?? 0) / 1000)) + t('opsArmedSuffix');
+					armNode.setAttribute('title', armHover);
+					armNode.setAttribute('aria-label', armHover);
+					if (identity.nextElementSibling !== armNode) identity.insertAdjacentElement('afterend', armNode);
+				}
+
+				// ③ 「有更新」箭头（向上）：挂在排程徽标（有的话）之后，否则直接挂品牌身份之后。
 				// 这里只管**更新提示**（「运行中」指示已按用户要求整体移除）。
 				// 判据来自共享的 versionStore —— 与设置页那块读同一份，两处不会给两个结论。
 				const pending = updateAvailable(versionStore.get());
+				const updateAnchor = armNode !== null && armNode.isConnected === true ? armNode : identity;
 				if (pending === null || identity === null) {
 					removeUpdate();
 				} else {
@@ -2137,7 +2223,7 @@ window.__ModuleLoader__.load({
 						+ (pending.tag === '' ? '' : ' (' + pending.tag + ')')
 						+ ' · ' + t('updateHoverChannel') + (channel === '' ? CHANNEL_DEFAULT : channel);
 					updateNode.setAttribute('title', hover);
-					if (identity.nextElementSibling !== updateNode) identity.insertAdjacentElement('afterend', updateNode);
+					if (updateAnchor.nextElementSibling !== updateNode) updateAnchor.insertAdjacentElement('afterend', updateNode);
 				}
 			};
 
@@ -2150,7 +2236,8 @@ window.__ModuleLoader__.load({
 			};
 
 			unsubscribes.push(machineNameStore.subscribe(scheduleSync));
-			// 不再订阅运行状态（「运行中」指示已移除）。
+			// 排程状态一变（常驻 5s 轮询回来 / 设置页刚点了排程）就重画徽标。
+			unsubscribes.push(hostStatusStore.subscribe(scheduleSync));
 			// 版本结论一变（轮询回来 / 用户换通道）就重画箭头。
 			unsubscribes.push(versionStore.subscribe(scheduleSync));
 			// MutationObserver 在所有现代浏览器都有；真没有就只靠定时器对齐（不致命）。
@@ -2169,6 +2256,7 @@ window.__ModuleLoader__.load({
 					if (syncTimer !== null) window.clearTimeout(syncTimer);
 					removeName();
 					removeUpdate();
+					removeArm();
 				}
 			};
 		}
@@ -2188,7 +2276,7 @@ window.__ModuleLoader__.load({
 			ctx.effect(() => ctx.locale.register(NS, DICT), 'setting-pro: dictionaries');
 
 			// 导航行文本用 thunk：resolveSlotLabel 每次投影重读，语言切换即时跟上。
-			// 这里先建 t：下面的 DOM 补充（运行指示文案）也要用。
+			// 这里先建 t：下面的 DOM 补充（排程徽标文案）也要用。
 			const t = ctx.locale.bind(NS);
 
 			// 机器名字：来源（读一次 + 30s 轮询 + 同页面事件）→ store。
@@ -2196,6 +2284,14 @@ window.__ModuleLoader__.load({
 				const source = startMachineNameSource();
 				return () => source.dispose();
 			}, 'setting-pro: machine name source');
+
+			// Host 状态：常驻慢轮询（5s）→ hostStatusStore。
+			// 设置页那两份 2s 轮询只在设置页打开时跑，而 logo 上的「已排程」徽标必须常驻
+			// （排完程关掉设置页、刷新页面、或由 agent 排程，都得能看到）。
+			ctx.effect(() => {
+				const source = startStatusSource();
+				return () => source.dispose();
+			}, 'setting-pro: host status source (scheduled-restart badge)');
 
 			// 版本与更新通道：轮询 /version → versionStore（设置页那块与 logo 上的箭头读同一份）。
 			// 必须在 apply 里起，不能只挂在 VersionBlock 上 —— 那个组件只在打开设置页时挂载，
@@ -2211,11 +2307,11 @@ window.__ModuleLoader__.load({
 				return () => brand.dispose();
 			}, 'setting-pro: brand replaced by the machine name');
 
-			// 品牌行上的 DOM 补充：机器名兜底行 + 更新箭头。
+			// 品牌行上的 DOM 补充：机器名兜底行 + 排程徽标 + 更新箭头。
 			ctx.effect(() => {
 				const extras = startBrandExtras(t);
 				return () => extras.dispose();
-			}, 'setting-pro: brand row extras (name fallback + update arrow)');
+			}, 'setting-pro: brand row extras (name fallback + scheduled badge + update arrow)');
 
 			// 「性能与用量」那一行旁边加一格：供应商 · 模型 · 思考档位（list 槽，官方两条保留）。
 			// 挂不上（老版本 dsh 没这个槽 / 注册抛错）就什么都不画，设置页会说原因。
@@ -2248,6 +2344,8 @@ window.__ModuleLoader__.load({
 				versionStore,
 				updateAvailable,
 				UPDATE_CLASS,
+				ARM_CLASS,
+				hostStatusStore,
 				CHANNEL_KEY,
 				CHANNEL_DEFAULT,
 				TABS,

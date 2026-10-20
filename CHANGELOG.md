@@ -13,9 +13,9 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 348）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
-> 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**、状态 chip **16px**
-> （2026-10-18 用户指定，探针已把这三个值钉住）。
+> 已知的两处漂移：① 探针项数（现 399）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
+> （2026-10-18 用户指定，探针已把这两个值钉住）。
 
 ## 变更记录 (Changelog)
 
@@ -365,3 +365,24 @@
   - 修复 dsh 版本读成 `1.7.1`（版本管理器自己的版本）——`resolveDshVersion` 先 `realpath` 再往上找；
   - 修复「运行中」迁到槽位后**完全不显示**——React 18 `useSyncExternalStore` 要求快照引用稳定。
   发版三处一起动（`package.json` + tag + 文档版本行），`0.10` 保持原样不动（不 force-push 已推引用）。
+
+- `2026-10-19T20:47:26+0800` · **logo 处补回「已排程重启」徽标（修复：排程期间没有任何常驻提示）**。
+  用户报：「排程重启时，logo 处的提示没看到」。排查结论：不是坏了，是 **20:05 那次「运行中」整体移除**把
+  排程提示一起删没了 —— 排程状态原先是 chip 上的感叹号，chip 一走，界面上只剩设置页里那行字；
+  用户排完程关掉设置页（或刷新页面、或由 agent 调 `dsh_restart_schedule`）就再也看不到「等一下要重启」。
+  这次的补法**只补排程那一小块**（不是 chip 回归，不显示忙闲）：
+  ① `startStatusSource()`：`apply()` 里起一份**独立 5s `/status` 轮询**写进 `hostStatusStore`。
+  为什么不复用设置页那两份 2s 轮询：它们挂在组件的 `useEffect` 里，只有设置页打开时才有定时器，
+  而徽标要常驻；读失败保持上次结论（不把 `armed` 抹成 false），未知（`null`）不画。
+  ② `startBrandExtras()` 增加第三个 DOM 节点 `armNode`：`armed === true` 时在品牌身份后插
+  `warn` 色 `.dspro_armBadge`（文案复用 `scheduleArmed`「已排程」，`title`/`aria-label` 复用
+  `opsArmedPrefix`/`opsArmedSuffix`「已静默 N 秒 / 10 秒」与 `opsArmedBusyPrefix`/`opsArmedBusySuffix`
+  「仍有 N 个会话」，**没新增字典键**）；取消排程即撤掉；与更新箭头共存时顺序为「身份 → 徽标 → 箭头」。
+  样式只用主题 token（`--dsw-alias-state-warn-tertiary` 底 + `--dsw-alias-state-warn-primary` 字），
+  11px / 16px 行高，不撑破官方 24px 品牌行；名字仍是 `min-width:0` 省略号优先。
+  ③ 探针 386 → **399 项**（新增 13 条）：常驻轮询在 `apply`（设置页一次都没渲染也发过 `/status`）、
+  无排程不画、排程时位置与文案、闲/忙两种悬停、`aria-label` 与 `title` 一致、徽标在箭头之前、
+  取消即撤、未知不画、warn token 与 11/16px 行高。
+  连带文档：README 功能表 + logo 走查 + 验证清单各加一条；AGENTS 探针/浏览器行、结构图、测试策略第 13 类、
+  界面核对计数同步；IMPLEMENTATION §六.3 加一句、§十一 新增「4. 排程徽标」。
+  只改 `client.js` 与 `probe.mjs` → **刷新浏览器页面**即生效，Host 半边没动、不用重启 dsh。
