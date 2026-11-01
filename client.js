@@ -69,6 +69,13 @@ window.__ModuleLoader__.load({
 		const MACHINE_EVENT = 'dsh-setting-pro:machine-name';
 		/** 左上角标签重新对齐 DOM 的轮询间隔（侧边栏折叠/展开、重渲染时兜底）。 */
 		const MACHINE_DOM_POLL_MS = 30_000;
+		/**
+		 * 浏览器 tab title 重新修饰的轮询间隔。
+		 *
+		 * 官方 `DocumentTitle` 组件按当前会话重写 `document.title`，我们隔一段时间检查一次
+		 * 「还是不是我们想要的那串」就够了（另有 title 元素的 MutationObserver 即时重贴）。
+		 */
+		const TITLE_POLL_MS = 2000;
 		/** 机器名字在侧边栏里的类名（DOM 兜底那一行，也是它的锚点标记）。 */
 		const MACHINE_CLASS = 'dspro_machine';
 		/**
@@ -107,6 +114,11 @@ window.__ModuleLoader__.load({
 		 * `dom`＝槽位占位失败、退回 logo 下面的小字｜`init`＝还没决定。
 		 */
 		const machineBrandState = { mode: 'init', reason: '' };
+		/**
+		 * tab title 修饰的探针柄：`sync` 指向**当前这一轮** apply 起的同步函数，
+		 * 探针手动调它模拟「官方刚重写完 title」（假 window 的 setInterval 只记录不触发）。
+		 */
+		const tabTitleState = { sync: null };
 		/** logo 上的「有更新」箭头（向上）。 */
 		const UPDATE_CLASS = 'dspro_update';
 		/**
@@ -2042,6 +2054,76 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
+		 * 浏览器 tab 的 title：机器名顶掉官方的产品名（与品牌区顶替同一套语义）。
+		 *
+		 * 官方 `dsh-client-ui-layout` 的 `DocumentTitle` 写的是 `<会话标题> — <产品名>`，
+		 * 切换会话就会**重写** `document.title` —— 所以不能「设一次就完事」：这里订阅
+		 * 机器名 store（改名即时重贴）+ 常驻 2s 轮询 + title 元素的 MutationObserver
+		 * （官方一重写就重贴），三者共用同一个 `sync`。
+		 *
+		 * 规则（2026-11-01 用户指定的格式：**顶掉产品名**）：
+		 *   - 有机器名：`会话 — DeepSeek Harness` → `会话 — 机器名`；无会话时整个换成 `机器名`。
+		 *   - 没机器名：**不写 title**（只读不写），官方写什么就是什么。
+		 *
+		 * 「这一段是不是官方写的」靠 `lastWritten` 判：与上次我们自己写下去的整串不同，
+		 * 才当作官方新写的原文存进 `rawTitle` —— 否则清空名字时会把我们自己修饰过的文本
+		 * 当成官方原文存回去，恢复出错的标题。名字里带「 — 」也只认最后一个分隔符，
+		 * 不会把自己的名字当产品名再顶一遍。
+		 * @returns `{ dispose }`。
+		 */
+		function startTabTitleSource() {
+			let unsubscribe = null;
+			let timer = null;
+			let observer = null;
+			let disposed = false;
+			/** 最近一次官方（或初始静态页）写的 title：还没被我们修饰的那一份。 */
+			let rawTitle = null;
+			/** 最近一次我们自己写下去的整串：与它相同就说明「没人动过」，不必重贴。 */
+			let lastWritten = null;
+
+			/** 把官方 title 里产品名那一段换成机器名（只认最后一个「 — 」）。 */
+			const replaceProduct = (raw, name) => {
+				const dash = raw.lastIndexOf(' — ');
+				return dash === -1 ? name : raw.slice(0, dash) + ' — ' + name;
+			};
+
+			const sync = () => {
+				if (disposed) return;
+				const name = machineNameStore.get();
+				const current = document.title;
+				if (current !== lastWritten) rawTitle = current;
+				const target = name === '' ? rawTitle : replaceProduct(rawTitle ?? current, name);
+				if (target === null || target === current) return;
+				document.title = target;
+				lastWritten = target;
+			};
+
+			unsubscribe = machineNameStore.subscribe(sync);
+			// MutationObserver 挂在 title 元素上：官方一重写就重贴（没有就只靠定时器）。
+			const titleElement = document.querySelector('title');
+			if (titleElement !== null && typeof MutationObserver === 'function') {
+				observer = new MutationObserver(sync);
+				observer.observe(titleElement, { characterData: true, childList: true, subtree: true });
+			}
+			timer = window.setInterval(sync, TITLE_POLL_MS);
+			tabTitleState.sync = sync;
+			sync();
+
+			return {
+				dispose() {
+					disposed = true;
+					if (typeof unsubscribe === 'function') unsubscribe();
+					if (observer !== null) observer.disconnect();
+					if (timer !== null) window.clearInterval(timer);
+					if (tabTitleState.sync === sync) tabTitleState.sync = null;
+					// 还修饰着就卸载：把官方原文还回去。
+					if (lastWritten !== null && rawTitle !== null) document.title = rawTitle;
+					lastWritten = null;
+				}
+			};
+		}
+
+		/**
 		 * 常驻的 `/status` 来源：只为了让 logo 上的「已排程重启」徽标不看设置页脸色。
 		 *
 		 * 设置页那两份 2s 轮询（`useHostStatusPolling`）只在设置页打开时存在；用户排完程
@@ -2285,6 +2367,12 @@ window.__ModuleLoader__.load({
 				return () => source.dispose();
 			}, 'setting-pro: machine name source');
 
+			// 浏览器 tab 的 title：机器名顶掉官方产品名（官方按会话重写，所以常驻重贴）。
+			ctx.effect(() => {
+				const source = startTabTitleSource();
+				return () => source.dispose();
+			}, 'setting-pro: browser tab title uses the machine name');
+
 			// Host 状态：常驻慢轮询（5s）→ hostStatusStore。
 			// 设置页那两份 2s 轮询只在设置页打开时跑，而 logo 上的「已排程」徽标必须常驻
 			// （排完程关掉设置页、刷新页面、或由 agent 排程，都得能看到）。
@@ -2345,6 +2433,7 @@ window.__ModuleLoader__.load({
 				updateAvailable,
 				UPDATE_CLASS,
 				ARM_CLASS,
+				tabTitle: tabTitleState,
 				hostStatusStore,
 				CHANNEL_KEY,
 				CHANNEL_DEFAULT,

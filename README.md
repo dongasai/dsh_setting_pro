@@ -4,7 +4,7 @@
 收进 **「设置 → 高级设置」** 这一页：**重启 dsh**、**空闲后重启**、**最后启动时间**，
 外加 **dsh 版本 / 更新提示**（可选 latest / next / alpha 通道，有新版本时 logo 处出现向上箭头；
 排程重启期间 logo 旁另有一个 warn 色「已排程」徽标）
-与 **机器名字**（直接顶替左上角品牌区），以及输入框下方那一行的**「供应商 · 模型 · 思考档位」**。
+与 **机器名字**（直接顶替左上角品牌区，**并顶掉浏览器 tab 标题里的产品名**），以及输入框下方那一行的**「供应商 · 模型 · 思考档位」**。
 
 **为什么需要它**：官方设置面板的几何没有任何入口（没有槽位、没有 CSS 变量、没有 `Config`）；
 而改完 Host 半边的插件必须重启进程才生效，官方也没给界面入口，用户只能去终端敲 `systemctl`。
@@ -23,7 +23,7 @@
 | 项 | 值 |
 | --- | --- |
 | 包名 | `@dongasai/dsh-setting-pro` |
-| 版本 | **0.11.0**（与 `package.json` 一致，tag `0.11`）。⚠️ 老 tag **`0.10`** 只指向首个提交，**不含** 2026-10-18 那个「dsh 版本读错 → 更新检查废掉」的修复；要拿到最新代码请装 `#0.11` |
+| 版本 | **0.12.0**（与 `package.json` 一致，tag `0.12`）。⚠️ 老 tag **`0.10`** 只指向首个提交，**不含** 2026-10-18 那个「dsh 版本读错 → 更新检查废掉」的修复；要拿到最新代码请装 `#0.12` |
 | profile 行 id | `setting-pro` |
 | 源码 | `/data/ai/dsh/dsh_setting_pro` |
 | 界面入口 | 「设置 → 高级设置」（左侧导航最后一项；图标是官方给未知 id 的默认齿轮） |
@@ -39,7 +39,7 @@
 | 排程重启提示 | 左上角 logo 旁（**排程期间**） | warn 色「已排程」小徽标：排完程关掉设置页、刷新页面、或由 agent 排程都看得到；悬停写「已静默 N 秒 / 10 秒」或「仍有 N 个会话在运行」；取消排程即消失 |
 | 最后启动时间 | 同页状态行 | `最后启动 <时刻>（已运行 …）`，与 `bootId` 一起用来确认「重启完成了」 |
 | dsh 版本 / 更新提示 | 同页 → **Host** → DSH 版本 | 打开页面起 5 分钟轮询 npm dist-tags（Host 侧缓存 6h）；**可**选 `auto` / `latest` / `next` / `alpha` 等通道，按所选通道判断有没有新版，有就提示并**在 logo 处显示向上箭头** |
-| 机器名字 | 同页 → **UI** → 机器名字 | 存 Host；保存后**直接顶替左上角品牌区**（官方 logo 让位），清空则官方 logo 回来 |
+| 机器名字 | 同页 → **UI** → 机器名字 | 存 Host；保存后**直接顶替左上角品牌区**（官方 logo 让位），清空则官方 logo 回来；**同时顶掉浏览器 tab 标题的产品名**：`会话 — DeepSeek Harness` → `会话 — 机器名` |
 | 模型信息（那一行） | 输入框下方「性能与用量」行的**右侧并列一格**（开关在 **UI** 分区） | 只读显示 `供应商 · 模型 · 思考档位`（悬停给出内部 id 与数据来源）；**官方那两条 pill 原样保留**，可在「高级设置」里关掉 |
 | 模型侧工具 | 同页 → **Agent** → **开放给 agent** | `dsh_restart_when_idle` / `dsh_restart_status` / `dsh_restart_cancel`（**没有**立即重启工具）。这个勾选框控制模型能不能看到它们：关掉即时注销、打开即时注册，**不用重启 dsh**；开关存在 Host 的状态文件里 |
 
@@ -65,10 +65,10 @@ grep -n setting-pro ~/.dsh/profiles/web/package.json
 ls -l ~/.dsh/profiles/web/node_modules/@dongasai/   # 应有一条软链指回源码目录
 ```
 
-**③ git 源**（已发布：`git@github.com:dongasai/dsh_setting_pro.git`，当前 tag `0.11`）：URL 后加 `#<tag|分支|commit>` 钉版本，**前缀必须是 `git+` 或 `github:`**：
+**③ git 源**（已发布：`git@github.com:dongasai/dsh_setting_pro.git`，当前 tag `0.12`）：URL 后加 `#<tag|分支|commit>` 钉版本，**前缀必须是 `git+` 或 `github:`**：
 
 ```bash
-dsh plugin --profile web add 'github:dongasai/dsh_setting_pro#0.11'   # 当前 tag 是 0.11
+dsh plugin --profile web add 'github:dongasai/dsh_setting_pro#0.12'   # 当前 tag 是 0.12
 ```
 
 坑（三条都踩过）：
@@ -146,6 +146,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 有新版本时，品牌区**后面**再跟一个向上的箭头；排程重启期间，品牌区后面还会出现 warn 色的「已排程」徽标。
 侧边栏折叠成 rail 时它们与名字都不显示（官方本来也不渲染品牌名）。
 
+**浏览器 tab 的标题**也会跟着机器名变（2026-11-01 加）：官方按会话写 `会话 — DeepSeek Harness`，
+设了名字就把**产品名那段**换成机器名（`会话 — 机器名`；没会话时整个 tab 标题就是机器名），清空名字后恢复官方原文。
+切换会话时官方会重写标题，本插件会自动重新贴一次，不用手动刷新。没设名字时**完全不动**官方标题。
+
 输入框下方那一行（官方 `21 轮 521 步 · 164 tok/s` 与 `211M tok · 缓存命中 98%` 之后）：
 
 ```
@@ -165,7 +169,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 
 | 改了什么 | 怎么生效 |
 | --- | --- |
-| `client.js`（浏览器半边：界面、CSS、品牌区顶替、那一行的模型格） | **刷新浏览器页面**即可 |
+| `client.js`（浏览器半边：界面、CSS、品牌区顶替、tab 标题顶替、那一行的模型格） | **刷新浏览器页面**即可 |
 | `index.js`（Host 半边：7 条路由、工具、重启引擎、版本检查、状态文件存取） | **重启 dsh**（`link:` 装法下模块被进程缓存，重装 bundle 也不换模块） |
 | `package.json` 的 `dsh.*` / `cordis.patch.yml` | profile 重新组装（GUI 安装实测当前进程热生效） |
 | 界面上的尺寸 / 排程状态 | 即时生效；尺寸只写 `localStorage` |
@@ -181,10 +185,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | 文件 | 作用 |
 | --- | --- |
 | [index.js](index.js) | Host 半边：7 条 HTTP 路由 + 3 个模型工具（带网关注册/注销）+ 重启引擎 + 版本检查 + 状态文件读写（只用 `node:` 内建） |
-| [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格 |
+| [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格、浏览器 tab 标题顶替 |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch：只 `insert` 一行 `id: setting-pro` |
 | [package.json](package.json) | manifest：`dsh.bundle.patch` 指向 patch；`dsh.client` 声明 `platform/immediately/inject` |
-| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**399 项**，不出网、不写真实状态文件 |
+| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**410 项**，不出网、不写真实状态文件 |
 | [README.md](README.md) / [IMPLEMENTATION.md](IMPLEMENTATION.md) / [AGENTS.md](AGENTS.md) | 怎么用 / 为什么 / 给 agent 的约束 |
 
 **Host 半边注入的服务**（`index.js`）：`webServer`（挂路由）、`connection`（信任围栏）、
@@ -289,9 +293,9 @@ curl -s -X POST -H 'content-type: application/json' \
 ### 命令行能覆盖的部分
 
 ```bash
-# 0) 静态回归探针：399 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
+# 0) 静态回归探针：410 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
 #    机器名与开关的清洗存取（假 fs，不碰 ~/.dsh）/ 组件渲染 / 品牌区顶替与 DOM 兜底 /
-#    设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
+#    浏览器 tab 标题顶替 / 设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
 #    空基准不判更新）/ 模型格（三段拼法、id 退路、开关落盘、挂不上时不冒异常）/
 #    工具网关（即时注册注销、状态两个字段分开报、apply 不被注册失败带崩）/ 产物形状）
 node probe.mjs
@@ -345,6 +349,11 @@ Agent 分区一条：
 - [ ] 刷新页面后仍在（值来自 Host 的 `$DSH_HOME/setting-pro.json`，不是浏览器缓存）；
 - [ ] 点「清除」→ 官方 logo 回来；侧边栏折叠成 rail 时这一行不显示，展开后自动回来。
 
+浏览器 tab 标题一条：
+
+- [ ] 设了机器名字后，浏览器 tab 标题变成 `会话标题 — 机器名`（产品名那段被顶掉；没有会话时整个标题就是机器名）；
+      点「清除」后恢复官方原文（`会话标题 — DeepSeek Harness`）；**切换会话**后标题仍带着机器名（官方重写后本插件自动重贴）。
+
 那一行的模型格四条：
 
 - [ ] 输入框下方那一行，官方两条 pill **还在**，右边多出一格「供应商 · 模型 · 思考档位」；
@@ -381,6 +390,9 @@ DSH 版本四条：
   占位会失败 —— 那时自动退回「logo 下面一行小字」并在设置页说明，不白屏、不报错。
 - **机器名字是全机共享的**（一个 `$DSH_HOME` 一份），不是每浏览器一份；多人共用一台机器的同一个 dsh 时
   改的是同一个名字。
+- **tab 标题的顶替依赖官方的写法**：只认 `document.title` 里**最后一个**「 — 」分隔符（官方 `DocumentTitle`
+  写 `<会话> — <产品名>`）；官方若改分隔符或格式，顶替会静默失效（标题保持官方原文，不报错，也不影响品牌区）。
+  顶替只在本浏览器这个 tab 里做；名字清空后恢复官方原文。
 - **工作区名 = `basename(header.cwd)`**（官方 `defaultWorkspaceTitle` 同款算法），不是工作区的显示别名：
   两个不同目录同名时看起来会一样。会话标题读不到（服务不在 / 还没生成）就留空——**查不到写空，不猜**。
 - **那一行的模型格是只读的**：改模型仍走官方那个下拉（`conversation.input.model` 是 single 槽，顶掉它风险大、
@@ -400,8 +412,8 @@ DSH 版本四条：
   「更新通道」下拉只决定**拿哪条线做比较**（进而决定 logo 上有没有箭头），不改你的安装。
   要知道「重启后是不是变成新版」，重启完再看一次当前版本。
 - **工具名 `dsh_restart_*` 由本插件占用**；装其它提供同名工具的重启类插件会撞名。
-- 本仓库已入 git 并推到 `git@github.com:dongasai/dsh_setting_pro.git`（`main` + 附注标签 `0.11`；`0.10` 是更早那个）。
-  tag 用**裸版本号**：`0.11` ↔ `package.json` 的 `0.11.0`。
+- 本仓库已入 git 并推到 `git@github.com:dongasai/dsh_setting_pro.git`（`main` + 附注标签 `0.12`；`0.10` 是更早那个）。
+  tag 用**裸版本号**：`0.12` ↔ `package.json` 的 `0.12.0`。
 - **第一个 tag 就是 `0.10`**，早期 0.1.0…0.9.0 只是文档里的版本阶梯（`0.1.0` 指「控制项塞在通用里」
   的旧版），**没有对应 tag** —— 别按 tag 名推算功能顺序，也别去 `#0.9`（不存在）。
 
@@ -410,10 +422,10 @@ DSH 版本四条：
 | 文件 | 作用 |
 | --- | --- |
 | [index.js](index.js) | Host 半边（1514 行） |
-| [client.js](client.js) | 浏览器半边（2515 行） |
-| [probe.mjs](probe.mjs) | 静态回归探针（399 项） |
+| [client.js](client.js) | 浏览器半边（2449 行） |
+| [probe.mjs](probe.mjs) | 静态回归探针（410 项） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 为什么这么实现 |
-| [AGENTS.md](AGENTS.md) | 给 agent 的约束（28 条硬性约束、改动连带项） |
+| [AGENTS.md](AGENTS.md) | 给 agent 的约束（29 条硬性约束、改动连带项） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（逐条原始记录，含当时写错的数字与被推翻的结论） |
 | [.agents/index.json](.agents/index.json) | 仓库扫描索引（模块、覆盖率、缺口、下一步） |
 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | bundle patch 与 manifest |

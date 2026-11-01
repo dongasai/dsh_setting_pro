@@ -693,6 +693,9 @@ function createFakeDom() {
 	const document = {
 		documentElement: makeElement('html'),
 		head: makeElement('head'),
+		// 官方 index.html 的静态标题：`<title>DeepSeek Harness</title>`。
+		// tab title 的修饰只读写 `document.title`，假 DOM 给它一个字符串就够。
+		title: 'DeepSeek Harness',
 		createElement: (tagName) => makeElement(tagName),
 		querySelector: (selector) => document.body.querySelector(selector),
 		querySelectorAll: (selector) => document.body.querySelectorAll(selector),
@@ -992,6 +995,33 @@ check('品牌区: 机器名行高不超过官方 24px 行盒', /\.dspro_brandNam
 const findLabel = () => fakeDocument.body.querySelectorAll('.dspro_machine')[0] ?? null;
 check('品牌区: 顶替成功时不再画 DOM 兜底那一行（避免重复）', findLabel() === null);
 
+// —— 浏览器 tab 的 title：机器名顶掉官方产品名（2026-11-01 用户要的格式）——
+// 官方 DocumentTitle 按会话切换重写 document.title，所以我们订阅 store + 常驻轮询重贴；
+// 假 window 的 setInterval 只记录不触发，这里手动调 sync() 模拟「官方刚重写完」。
+const titleOf = () => fakeDocument.title;
+equal('tab title: 进页面后机器名顶掉产品名', titleOf(), '测试机');
+fakeDocument.title = '会话甲 — DeepSeek Harness';
+clientModule.probe.tabTitle.sync();
+equal('tab title: 官方重写后只顶掉产品名那一段', titleOf(), '会话甲 — 测试机');
+fakeDocument.title = 'DeepSeek Harness';
+clientModule.probe.tabTitle.sync();
+equal('tab title: 无会话时整个换成机器名', titleOf(), '测试机');
+// 名字里带「 — 」：重贴只认最后一个分隔符，名字本身不能被当成产品名再顶一遍。
+window.dispatchEvent(new CustomEvent(MACHINE_EVENT, { detail: { name: '一号 — 测试机' } }));
+equal('tab title: 换成带破折号的名字', titleOf(), '一号 — 测试机');
+fakeDocument.title = '会话乙 — DeepSeek Harness';
+clientModule.probe.tabTitle.sync();
+equal('tab title: 名字含「 — 」时完整保留（只顶最后一段）', titleOf(), '会话乙 — 一号 — 测试机');
+// 轮询空转（官方没动）不能把名字越叠越多
+clientModule.probe.tabTitle.sync();
+clientModule.probe.tabTitle.sync();
+equal('tab title: 重复 sync 不重复修饰', titleOf(), '会话乙 — 一号 — 测试机');
+check('tab title: 常驻轮询挂在 apply（2s 间隔）且 effect 名在',
+	/TITLE_POLL_MS = 2000/.test(clientSource)
+	&& /setting-pro: browser tab title uses the machine name/.test(clientSource));
+check('tab title: 头部注释写了「没名字不写 title」这一条',
+	clientSource.includes('没机器名：**不写 title**'));
+
 // —— logo 上的「已排程重启」徽标（0.11.0 移除「运行中」后补回的排程专用提示）——
 // 关键回归：设置页**一次都没渲染**（假 React 的 useEffect 是空操作），徽标也必须能出现 ——
 // 排程状态由 apply 里那份常驻 `/status` 轮询带进来，不靠设置页那两份 2s 轮询。
@@ -1044,6 +1074,7 @@ machineRouteState.name = '';
 window.dispatchEvent(new CustomEvent(MACHINE_EVENT, { detail: { name: '' } }));
 check('品牌区: 清空名字后两个占位都被卸载', brandEntries().length === 2 && brandEntries().every((entry) => entry.disposed));
 check('品牌区: 卸载后不再插 DOM 兜底', findLabel() === null);
+equal('tab title: 清空名字后恢复官方原文', titleOf(), '会话乙 — DeepSeek Harness');
 
 // ⚠️ 这一行不能省：下一段（DOM 兜底）会换掉 `globalThis.document`，
 // 而第一轮 apply 起的 30s 对齐定时器仍在跑 —— 不先收摊，它就会把节点重新插进新的假 DOM，
@@ -1069,6 +1100,7 @@ clientModule.apply({
 await new Promise((resolve) => setTimeout(resolve, 0));
 await new Promise((resolve) => setTimeout(resolve, 0));
 const fallbackLabel = () => fallbackDocument.body.querySelectorAll('.dspro_machine')[0] ?? null;
+equal('tab title: 第二轮 apply 也贴了（与品牌区机制无关）', fallbackDocument.title, '兜底机');
 const fallbackNode = fallbackLabel();
 check('兜底: 品牌占位失败时插到品牌行之后', fallbackNode !== null && fallbackDocument.__brandRow.nextElementSibling === fallbackNode);
 check('兜底: 没插到 topStrip（锚点没选错）', fallbackDocument.__topStrip.nextElementSibling !== fallbackNode);
@@ -1082,6 +1114,7 @@ await new Promise((resolve) => setTimeout(resolve, 200)); // 等标签那边的 
 equal('兜底: 改名即时更新（当文本处理）', fallbackLabel() === null ? null : fallbackLabel().textContent, '<b>注入</b>');
 for (const disposer of fallbackDisposers) disposer();
 check('兜底: 卸载后节点撤掉', fallbackLabel() === null);
+equal('tab title: 卸载后恢复官方 title', fallbackDocument.title, 'DeepSeek Harness');
 globalThis.document = fakeDocument;
 
 const dict = dictionaries.get('dsh-setting-pro');
