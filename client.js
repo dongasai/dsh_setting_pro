@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
 		const h = React.createElement;
 
 		/** 本插件的 locale 命名空间，同时是 slot 注册的 `locale` 绑定。 */
+		// #region 1. 常量与状态：路由 / localStorage 键 / 外观类名 / 各特性的 module 级状态
 		const NS = 'dsh-setting-pro';
 		/** 浏览器侧偏好键。 */
 		const STORAGE_KEY = 'dsh.setting-pro.size';
@@ -161,6 +162,73 @@ window.__ModuleLoader__.load({
 		/** 槽位挂载失败时的真实原因（设置页要说出来，不静默吞掉）。 */
 		const modelPillState = { mounted: false, reason: '' };
 		/**
+		 * 左侧栏「工作区」树（官方 `dsh-client-ui-workspace`）分区头上的一组快捷按钮：
+		 * 一键收起/展开 + 一键定位当前会话。
+		 *
+		 * 为什么是 DOM 注入：官方分区头里没有留给插件的槽位 —— `headerActions` 只放官方的
+		 * 「视图选项 / 添加工作区」两枚按钮（宽屏下被 `max-width:60px` 卡死，装不下更多），
+		 * `sidebar.workspaces.directoryFlow` 是「添加工作区」目录流程的位置，不是常驻按钮区。
+		 * 所以照品牌区 DOM 兜底（约束 19）的同款路线：锚 `_searchSlot`（该类名后缀在 bundle
+		 * 里唯一，只在宽屏树这一态渲染；rail 模式没有它 → 天然不注入），把按钮组插进它的
+		 * 父节点 `sectionHeader` 末尾。锚点找不到就静默不画、不抛错（约束 19 同款纪律）。
+		 */
+		const TREE_TOOLBAR_CLASS = 'dspro_treeToolbar';
+		const TREE_BTN_CLASS = 'dspro_treeBtn';
+		const TREE_FLASH_CLASS = 'dspro_treeFlash';
+		/** 树按钮的对齐轮询（与品牌区那组同档：MutationObserver 负责即时，30s 慢轮询兜底）。 */
+		const TREE_DOM_POLL_MS = 30_000;
+		/** 定位循环：每轮点击后等官方重渲染的步长，以及轮数上限（防病态深树死循环）。 */
+		const TREE_ROUND_MS = 60;
+		const TREE_ROUNDS_MAX = 24;
+		/** flash 高亮的停留时间。 */
+		const TREE_FLASH_MS = 1400;
+		/** 探针用：与 tabTitleState 同款的手动对齐句柄。 */
+		const treeState = { sync: null };
+
+		/**
+		 * 收起/展开二合一按钮的语义：**有任一分组处于展开态就收起全部，全折起来才展开全部**。
+		 * 纯函数（探针直接测）——按钮文案与图标都跟着这个结果走，与树上实际状态同步。
+		 */
+		function treeToggleAction(expandedCount) {
+			return expandedCount > 0 ? 'collapse' : 'expand';
+		}
+
+		/**
+		 * 折叠态下能认出「当前会话祖先链」的 DOM 标记：官方在分组行图标上打 `folderActive`
+		 * （`containsCurrentDescendant`）。取文档顺序里**最后一个**折叠标记行（即最深的折叠祖先）。
+		 * 输入是扁平的文档序行数组，纯函数（探针直接测）。
+		 */
+		function treeCollapsedMarkedAncestor(rows) {
+			for (let index = rows.length - 1; index >= 0; index -= 1) {
+				if (rows[index].marked && rows[index].expanded === false) return rows[index].key;
+			}
+			return null;
+		}
+
+		/**
+		 * 最深的「已展开且带 folderActive」行（文档顺序最后一个）——它的折叠后代里
+		 * 藏着被折叠的当前分组（当前分组自己折叠时没有标记，只能从父级往下探）。
+		 * 输入同上，纯函数（探针直接测）。
+		 */
+		function treeDeepestMarkedExpanded(rows) {
+			for (let index = rows.length - 1; index >= 0; index -= 1) {
+				if (rows[index].marked && rows[index].expanded === true) return rows[index].key;
+			}
+			return null;
+		}
+
+		/**
+		 * 给一棵分组树（`children` 是直接嵌套子组），返回「这一轮该点哪个折叠子组」：
+		 * 最左边第一个折叠的（深度优先），命中当前分组后下一轮直接看到会话行。
+		 * 返回 null 表示这一层没有可点的目标。纯函数（探针直接测）。
+		 */
+		function treeDescendantClick(group) {
+			for (const child of group.children) {
+				if (child.expanded === false) return child.key;
+			}
+			return null;
+		}
+		/**
 		 * 「显示模型信息」开关：默认开。极简外部 store（与本文件其它几个 store 同款），
 		 * 设置页的勾选框与那一行的 pill 都读它，改完立刻在两处生效（不用刷新）。
 		 */
@@ -201,6 +269,7 @@ window.__ModuleLoader__.load({
 		 * 选中的分区是**浏览器偏好**（跟面板尺寸同类：看的是「这台机器上我想停在哪一页」），
 		 * 所以存 localStorage，不存 Host。
 		 */
+		// #region 2. 设置页三分区：tab store / 归属判定 / AdvancedSection 装配
 		const TAB_KEY = 'dsh.setting-pro.tab';
 		const TABS = ['ui', 'host', 'agent'];
 		const settingsTabStore = {
@@ -369,6 +438,7 @@ window.__ModuleLoader__.load({
 		const VAR_HEIGHT = '--dspro-height';
 		const CSS_ID = '@dongasai/dsh-setting-pro/panel-size.css';
 
+		// #region 3. 覆盖样式：面板几何 PANEL_CSS / PAGE_CSS（只改外框，不动官方布局）
 		const PANEL_CSS = PANEL_SELECTOR + '{'
 			+ 'width:var(' + VAR_WIDTH + ',' + DEFAULTS.width + 'px);'
 			+ 'height:min(var(' + VAR_HEIGHT + ',' + DEFAULTS.height + 'px),'
@@ -455,9 +525,24 @@ window.__ModuleLoader__.load({
 			'.dspro_checkbox:hover{border-color:var(--dsw-alias-label-tertiary)}',
 			'.dspro_checkbox:checked{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary)}',
 			'.dspro_checkbox:checked::after{content:"";width:8px;height:4px;border:2px solid var(--dsw-alias-label-primary-inverted);border-top:none;border-right:none;transform:rotate(-45deg) translateY(-1px)}',
-			'.dspro_checkbox:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}'
+			'.dspro_checkbox:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}',
+			// 左侧栏「工作区」树分区头上的一组小按钮（DOM 注入）：外观对齐官方 iconButton
+			// （28×28、radius-sm、label-secondary、hover 出 interactive 面），不引官方私有类名。
+			// sectionHeader 固定高 36px、justify-content:flex-end、overflow:hidden —— 按钮挂末尾、
+			// flex:none，与官方 headerActions（宽屏 max-width:60px）排在一起。
+			'.' + TREE_TOOLBAR_CLASS + '{display:inline-flex;align-items:center;flex:none;gap:2px;margin-right:2px}',
+			'.' + TREE_BTN_CLASS + '{box-sizing:border-box;flex:none;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}',
+			'.' + TREE_BTN_CLASS + ':hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+			'.' + TREE_BTN_CLASS + ':focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
+			'.' + TREE_BTN_CLASS + ' svg{flex:none;width:16px;height:16px}',
+			// 定位命中后的闪烁高亮：一圈业务色的描边脉冲（约 1.4s，不覆盖官方的选中态背景），
+			// 动画结束自动撤 class（JS 兜底定时器双保险）。
+			'@keyframes dspro_treeFlashKf{0%{box-shadow:0 0 0 1px var(--dsw-alias-state-business-primary)}70%{box-shadow:0 0 0 4px var(--dsw-alias-state-business-primary)}100%{box-shadow:0 0 0 1px var(--dsw-alias-state-business-primary)}}',
+			'.' + TREE_FLASH_CLASS + '{animation:dspro_treeFlashKf 1.4s var(--ds-ease-in-out) 1}',
+			'@media (prefers-reduced-motion:reduce){.' + TREE_FLASH_CLASS + '{animation:none;box-shadow:0 0 0 2px var(--dsw-alias-state-business-primary)}}'
 		].join('');
 
+		// #region 4. 字典：zh / en 双份，键必须一致（探针比对），用户可见文案全进这里
 		const DICT = {
 			zh: {
 				nav: '高级设置',
@@ -574,7 +659,10 @@ window.__ModuleLoader__.load({
 				pillProviderAccount: 'DeepSeek 账号',
 				pillNoEffort: '这个模型没有可选的思考档位',
 				pillSourceRaw: '模型目录还没加载完，这里显示的是内部 id',
-				pillAriaPrefix: '当前模型 '
+				pillAriaPrefix: '当前模型 ',
+				treeCollapseAll: '收起全部分组',
+				treeExpandAll: '展开全部分组',
+				treeLocateCurrent: '定位当前会话'
 			},
 			en: {
 				nav: 'Advanced',
@@ -691,7 +779,10 @@ window.__ModuleLoader__.load({
 				pillProviderAccount: 'DeepSeek Account',
 				pillNoEffort: 'This model offers no thinking levels',
 				pillSourceRaw: 'The model catalog has not loaded; these are internal ids',
-				pillAriaPrefix: 'Current model '
+				pillAriaPrefix: 'Current model ',
+				treeCollapseAll: 'Collapse all groups',
+				treeExpandAll: 'Expand all groups',
+				treeLocateCurrent: 'Jump to current session'
 			}
 		};
 
@@ -799,6 +890,7 @@ window.__ModuleLoader__.load({
 		}
 
 		/** 页面里的一行：标题 + 说明 + 右侧控件。尺寸三行与 Host 运维三行共用同一骨架。 */
+		// #region 5. 设置页基础件：行布局 / 格式化 / 「开放给 agent」行文案
 		function panelRow(key, title, desc, control) {
 			return h('div', { key, className: 'dspro_row' }, [
 				h('div', { key: 'text', className: 'dspro_rowText' }, [
@@ -933,6 +1025,7 @@ window.__ModuleLoader__.load({
 		 * 状态与提示都读**共享的** `hostStatusStore`（见 `useHostStatus`）：本块与
 		 * 「开放给 agent」块分属两个 tab，各自轮询会变成两份 2s 请求。
 		 */
+		// #region 6. 设置页分区组件：HostOps（重启运维）/ VersionBlock（版本与通道）
 		function HostOps({ t }) {
 			const { status, note, refresh } = useHostStatus();
 			const [busyAction, setBusyAction] = React.useState('');
@@ -1236,6 +1329,7 @@ window.__ModuleLoader__.load({
 		 * 而用户要的是**logo 处常驻**的箭头 —— 不开设置页也得知道有没有新版本。
 		 * 所以轮询在 apply() 里起一次，两块都只是订阅者。
 		 */
+		// #region 7. 版本与更新：versionStore / 轮询源 / updateAvailable 判定
 		const versionStore = {
 			payload: null,
 			problem: '',
@@ -1551,6 +1645,7 @@ window.__ModuleLoader__.load({
 		 * 「机器名字」行：一个输入框 + 保存/清除。
 		 * 存到 Host（`$DSH_HOME/setting-pro.json`），保存后广播事件让左上角标签立刻更新。
 		 */
+		// #region 8. 机器名字：设置页输入块 + 品牌区槽位顶替 + MachineBrand 组件
 		function MachineNameBlock({ t }) {
 			const [draft, setDraft] = React.useState('');
 			const [saved, setSaved] = React.useState(null);
@@ -1724,6 +1819,7 @@ window.__ModuleLoader__.load({
 
 		/** 「显示模型信息」开关（浏览器侧偏好，两处共用同一份）。 */
 		function useModelPillEnabled() {
+		// #region 9. 模型格：开关 / 状态描述 / list 槽并列挂载 / ModelUsagePill 组件
 			const [enabled, setEnabled] = React.useState(modelPillStore.get());
 			React.useEffect(() => modelPillStore.subscribe(setEnabled), []);
 			return enabled;
@@ -2071,6 +2167,7 @@ window.__ModuleLoader__.load({
 		 * 不会把自己的名字当产品名再顶一遍。
 		 * @returns `{ dispose }`。
 		 */
+		// #region 10. 浏览器 tab title：机器名顶掉官方产品名（store 订阅 + 轮询 + Observer 三路重贴）
 		function startTabTitleSource() {
 			let unsubscribe = null;
 			let timer = null;
@@ -2184,6 +2281,7 @@ window.__ModuleLoader__.load({
 		 * @param t - 本插件的字典函数（排程徽标的文案与悬停）。
 		 * @returns `{ dispose }`。
 		 */
+		// #region 11. 品牌行的 DOM 补充：机器名兜底行 + 排程徽标 + 更新箭头
 		function startBrandExtras(t) {
 			let nameNode = null;
 			let updateNode = null;
@@ -2343,8 +2441,321 @@ window.__ModuleLoader__.load({
 			};
 		}
 
-		const inject = ['slots', 'locale'];
+		/**
+		 * 左侧栏「工作区」树分区头上的一组小按钮：收起/展开二合一 + 定位当前会话。
+		 *
+		 * 为什么是 DOM 注入：官方 `sectionHeader` 里没有留给插件的槽位（`sidebar.workspaces.*`
+		 * 那两个槽都不是常驻按钮区），所以照 `startBrandExtras` 的 DOM 范式（约束 19）：
+		 * 锚 `[class*="_searchSlot"]`（该后缀全 bundle 只此一处），按钮组挂进它的父节点
+		 * `sectionHeader` 末尾。静默条件（不画、不抛错）：rail 模式（无 searchSlot）、
+		 * 扁平分组或搜索结果态（无 `workspace:` 分组行）、搜索输入展开（官方把 headerActions
+		 * 藏了，我们也跟着藏）。
+		 *
+		 * **操作一律点官方行本身**（`row.click()`）：分组行的 onClick 就是官方 `onToggle`
+		 * （`setGroupExpanded` + 收起时 `dropWatermarks`）—— 没有命令式 API 可调，
+		 * 直接改内部状态既拿不到也漏掉 watermark 连带。
+		 *
+		 * 收起/展开二合一：任一组展开 → 「收起全部」（点所有 `aria-expanded="true"` 的
+		 * `workspace:` 行）；全部折起 → 「展开全部」。嵌套分组的行只在父亲展开后渲染
+		 * （官方 `group.expanded ? children.map(...) : []`），所以「展开全部」要**逐轮**：
+		 * 点一轮、等 React 重渲染挂出下一层、再点，直到没有折叠行（`TREE_ROUNDS_MAX` 上限
+		 * 防抖动树空转）。
+		 *
+		 * 定位当前会话：当前会话行标着 `aria-selected="true"`。可见就直接 `scrollIntoView`
+		 * + 闪烁描边；被折叠遮住时，折叠的祖先分组图标带 `_folderActive` 标记（官方
+		 * `containsCurrentDescendant`），逐轮点开再重查。⚠️ 当前会话**自己所在的分组**
+		 * 折叠时**没有标记**（官方只标祖先链），所以走兜底：点开「最深 folderActive 行」下
+		 * 第一个折叠的子分组、等重渲染再查 —— 每轮都重新读 DOM，点错了下一轮会自己纠正
+		 * （点开的分组若不含当前会话，它不带标记，最深 marked 行不变，继续点下一个），
+		 * 全程有轮数上限，任何一步落空就静默停手（会话还没加载 / 树已换成搜索结果态）。
+		 */
+		// #region 12. 工作区树快捷按钮：收起/展开二合一 + 定位当前会话（DOM 注入）
+		function startTreeTools(t) {
+			let toolbar = null;
+			let toggleBtn = null;
+			let toggleIcon = null;
+			let locateBtn = null;
+			let observer = null;
+			let domTimer = null;
+			let syncTimer = null;
+			let flashTimer = null;
+			/** 定位轮次令牌：树在异步轮次中途被卸载/换成搜索结果态，旧轮次立刻停手。 */
+			let locateToken = 0;
 
+			/** 分组行图标上的「含当前会话」标记（`*_folderActive`）：只看直接子节点，
+			 *  不用 querySelector 是为了避免匹到嵌套行的标记。 */
+			const isMarked = (row) => {
+				for (const child of row.children) {
+					if (String(child.className).includes('_folderActive')) return true;
+				}
+				return false;
+			};
+			const isExpanded = (row) => row.getAttribute('aria-expanded') === 'true';
+
+			/** 按文档序收集所有带 data-row-key 的行及其层级深度（用于定位兜底判「子分组」）。 */
+			const collectRows = (root) => {
+				const out = [];
+				const walk = (node, depth, counted) => {
+					const key = node.getAttribute('data-row-key');
+					const nextDepth = counted ? depth + 1 : depth;
+					const kids = node.children;
+					for (let i = 0; i < kids.length; i += 1) walk(kids[i], nextDepth, key !== null && key !== '');
+					if (key !== null && key !== '' && String(key).startsWith('workspace:')) {
+						out.push({ row: node, key: String(key), depth });
+					}
+				};
+				for (const child of root.children) walk(child, 0, false);
+				return out;
+			};
+
+			/** 锚点：`_searchSlot` 只在宽屏树的分区头里出现（rail 模式没有 → 静默不画）。 */
+			const findHeader = () => {
+				const slot = document.querySelector('[class*="_searchSlot"]');
+				if (slot === null) return null;
+				const header = slot.parentElement;
+				return header === null ? null : header;
+			};
+
+			/** flash class 的加减：只用 textContent/className 字符串拼接（约束 20 的同类纪律）。 */
+			const setFlash = (row, on) => {
+				const parts = String(row.className).split(' ').filter((part) => part !== '' && part !== TREE_FLASH_CLASS);
+				if (on) parts.push(TREE_FLASH_CLASS);
+				row.className = parts.join(' ');
+			};
+
+			/** 命中：滚到可见 + 闪一下（动画 ~1.4s，定时器双保险撤 class）。 */
+			const flashRow = (row) => {
+				if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+				setFlash(row, true);
+				if (flashTimer !== null) window.clearTimeout(flashTimer);
+				flashTimer = window.setTimeout(() => {
+					flashTimer = null;
+					if (row.getAttribute('data-row-key') !== null) setFlash(row, false);
+				}, TREE_FLASH_MS);
+			};
+
+			const removeToolbar = () => {
+				if (toolbar !== null) {
+					toolbar.remove();
+					toolbar = null;
+					toggleBtn = null;
+					toggleIcon = null;
+					locateBtn = null;
+				}
+				if (flashTimer !== null) {
+					window.clearTimeout(flashTimer);
+					flashTimer = null;
+				}
+			};
+
+			/** 画一颗 16×16 描边图标（与 update 箭头同款手写 svg，不引官方私有图元）。 */
+			const makeIcon = (d) => {
+				const svg = document.createElement('svg');
+				svg.setAttribute('viewBox', '0 0 16 16');
+				svg.setAttribute('fill', 'none');
+				const path = document.createElement('path');
+				path.setAttribute('d', d);
+				path.setAttribute('stroke', 'currentColor');
+				path.setAttribute('stroke-width', '1.6');
+				path.setAttribute('stroke-linecap', 'round');
+				path.setAttribute('stroke-linejoin', 'round');
+				svg.append(path);
+				return svg;
+			};
+
+			const makeButton = (label, iconD) => {
+				const btn = document.createElement('button');
+				btn.type = 'button';
+				btn.className = TREE_BTN_CLASS;
+				btn.setAttribute('aria-label', label);
+				btn.setAttribute('title', label);
+				btn.append(makeIcon(iconD));
+				return btn;
+			};
+
+			/** 取树根（sectionHeader 的父节点； collectRows 只在树内走，不碰页面其它部分）。 */
+			const treeRootOf = () => {
+				const header = findHeader();
+				return header === null ? null : header.parentElement;
+			};
+
+			/** 收起/展开二合一：任一组展开 → 收起全部；全折起 → 展开全部（嵌套要逐轮）。 */
+			const onToggleClick = () => {
+				const root = treeRootOf();
+				if (root === null) return;
+				const groups = collectRows(root);
+				if (groups.length === 0) return;
+				if (groups.some((entry) => isExpanded(entry.row))) {
+					for (const entry of groups) {
+						if (isExpanded(entry.row)) entry.row.click();
+					}
+					scheduleSync();
+					return;
+				}
+				// 展开全部：嵌套分组的行只在父亲展开后渲染，逐轮点、逐轮等重渲染。
+				let rounds = 0;
+				const step = () => {
+					rounds += 1;
+					if (rounds > TREE_ROUNDS_MAX) return;
+					let clicked = false;
+					for (const entry of collectRows(root)) {
+						if (!isExpanded(entry.row)) {
+							entry.row.click();
+							clicked = true;
+						}
+					}
+					if (clicked) window.setTimeout(step, TREE_ROUND_MS);
+					else scheduleSync();
+				};
+				step();
+			};
+
+			const onLocateClick = () => {
+				const root = treeRootOf();
+				if (root === null) return;
+				locateCurrent(root);
+			};
+
+			const ensureToolbar = (header) => {
+				if (toolbar !== null && toolbar.parentElement === header) return;
+				removeToolbar();
+				toolbar = document.createElement('span');
+				toolbar.className = TREE_TOOLBAR_CLASS;
+				toggleBtn = makeButton(t('treeExpandAll'), 'M4 6.4 8 10l4-3.6M4 10.9 8 14.5l4-3.6');
+				locateBtn = makeButton(t('treeLocateCurrent'), 'M8 10.9a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8zM8 5.1V2.2M8 13.8v-2.9M10.9 8h2.9M2.2 8h2.9');
+				toggleIcon = toggleBtn.querySelector('path');
+				toggleBtn.onclick = onToggleClick;
+				locateBtn.onclick = onLocateClick;
+				toolbar.append(toggleBtn, locateBtn);
+				header.append(toolbar);
+			};
+
+			/** 同步按钮朝向：任一组展开 → 收起全部；全折 → 展开全部。 */
+			const updateToggle = (groups) => {
+				if (toggleBtn === null || toggleIcon === null) return;
+				const anyExpanded = groups.some((entry) => isExpanded(entry.row));
+				const label = t(anyExpanded ? 'treeCollapseAll' : 'treeExpandAll');
+				if (toggleBtn.getAttribute('aria-label') !== label) {
+					toggleBtn.setAttribute('aria-label', label);
+					toggleBtn.setAttribute('title', label);
+					toggleIcon.setAttribute('d', anyExpanded
+						? 'M4 5.5 8 9.1l4-3.6M4 10 8 13.6l4-3.6'
+						: 'M4 6.4 8 10l4-3.6M4 10.9 8 14.5l4-3.6');
+				}
+			};
+
+			/** 定位当前会话：可见 → 闪烁；被折叠遮住 → 逐轮展开（token 作废旧轮次）。 */
+			const locateCurrent = (root) => {
+				const token = locateToken + 1;
+				locateToken = token;
+				let rounds = 0;
+				const step = () => {
+					rounds += 1;
+					if (token !== locateToken || rounds > TREE_ROUNDS_MAX) return;
+					// ① 当前会话行已渲染 → 命中。会话行不在分组收集里（那是 workspace: 专属），
+					//    直接按属性前缀查整棵子树 —— 官方渲染的就是 `session:<id>`。
+					const sessionRows = root.querySelectorAll('[data-row-key^="session:"]');
+					for (const row of sessionRows) {
+						if (row.getAttribute('aria-selected') === 'true') {
+							flashRow(row);
+							return;
+						}
+					}
+					const groups = collectRows(root);
+					// ② 折叠的当前会话祖先（folderActive 标记）→ 点开
+					let clicked = false;
+					for (const entry of groups) {
+						if (!isExpanded(entry.row) && isMarked(entry.row)) {
+							entry.row.click();
+							clicked = true;
+						}
+					}
+					if (clicked) {
+						window.setTimeout(step, TREE_ROUND_MS);
+						return;
+					}
+					// ③ 祖先都开了、当前会话所在分组自己折叠着（无标记）：
+					//    点开「最深 folderActive 行」下第一个折叠子分组，下一轮重查。
+					let deepest = -1;
+					for (let index = 0; index < groups.length; index += 1) {
+						if (isMarked(groups[index].row)) deepest = index;
+					}
+					if (deepest === -1) return; // 无当前会话痕迹：静默停手
+					const baseDepth = groups[deepest].depth;
+					for (let index = deepest + 1; index < groups.length; index += 1) {
+						const entry = groups[index];
+						if (entry.depth <= baseDepth) break; // 出了最深祖先的子树
+						if (entry.depth === baseDepth + 1 && !isExpanded(entry.row)) {
+							entry.row.click();
+							window.setTimeout(step, TREE_ROUND_MS);
+							return;
+						}
+					}
+				};
+				step();
+			};
+
+			const sync = () => {
+				syncTimer = null;
+				const header = findHeader();
+				if (header === null) {
+					removeToolbar();
+					return;
+				}
+				const root = header.parentElement;
+				if (root === null) {
+					removeToolbar();
+					return;
+				}
+				const groups = collectRows(root);
+				// 无分组行（扁平分组 / 搜索结果态 / 空树）→ 不画
+				if (groups.length === 0) {
+					removeToolbar();
+					return;
+				}
+				// 搜索输入展开时官方把 headerActions 藏了，按钮组也跟着藏（不挡搜索框）。
+				const slot = header.querySelector('[class*="_searchSlot"]');
+				const searching = slot !== null && String(slot.className).includes('_searchSlotExpanded');
+				ensureToolbar(header);
+				if (toolbar !== null) toolbar.setAttribute('data-hidden', searching ? 'true' : 'false');
+				updateToggle(groups);
+			};
+
+			const scheduleSync = () => {
+				if (syncTimer !== null) return;
+				syncTimer = window.setTimeout(() => {
+					syncTimer = null;
+					sync();
+				}, 120);
+			};
+
+			// treeState.sync 是探针的手动对齐句柄（与 tabTitleState 同款：假 DOM 不跑
+			// MutationObserver 与 setInterval，测试得能主动踹一脚）。
+			treeState.sync = sync;
+			sync();
+
+			// MutationObserver 兜底：React 重渲染换掉 sectionHeader 时重新挂回去
+			// （React 不认识我们这个外部节点，重渲染会把它挤掉）。
+			if (typeof MutationObserver === 'function') {
+				observer = new MutationObserver(scheduleSync);
+				observer.observe(document.body, { childList: true, subtree: true });
+			}
+			domTimer = window.setInterval(sync, TREE_DOM_POLL_MS);
+
+			return {
+				dispose() {
+					locateToken += 1; // 作废在途的异步展开轮次
+					if (observer !== null) observer.disconnect();
+					if (domTimer !== null) window.clearInterval(domTimer);
+					if (syncTimer !== null) window.clearTimeout(syncTimer);
+					if (flashTimer !== null) window.clearTimeout(flashTimer);
+					removeToolbar();
+				}
+			};
+		}
+
+		const inject = ['slots', 'locale'];
+		// #region 13. 装配 apply：各特性按 effect 挂 + settings.section 注册
 		function apply(ctx) {
 			ctx.effect(() => {
 				const removeStyles = installStyles();
@@ -2401,6 +2812,13 @@ window.__ModuleLoader__.load({
 				return () => extras.dispose();
 			}, 'setting-pro: brand row extras (name fallback + scheduled badge + update arrow)');
 
+			// 左侧栏「工作区」树分区头上的一键按钮：收起/展开 + 定位当前会话（DOM 注入：
+			// 官方分区头没有给插件的槽位；锚 _searchSlot，操作靠点官方行本身）。
+			ctx.effect(() => {
+				const tools = startTreeTools(t);
+				return () => tools.dispose();
+			}, 'setting-pro: workspace tree quick actions (collapse/expand all, locate current session)');
+
 			// 「性能与用量」那一行旁边加一格：供应商 · 模型 · 思考档位（list 槽，官方两条保留）。
 			// 挂不上（老版本 dsh 没这个槽 / 注册抛错）就什么都不画，设置页会说原因。
 			try {
@@ -2442,7 +2860,15 @@ window.__ModuleLoader__.load({
 				selectionOfProjection,
 				modelPillStore,
 				modelPillState,
-				MODEL_RETRY_STEPS
+				MODEL_RETRY_STEPS,
+				tree: treeState,
+				treeToggleAction,
+				treeCollapsedMarkedAncestor,
+				treeDeepestMarkedExpanded,
+				treeDescendantClick,
+				TREE_TOOLBAR_CLASS,
+				TREE_BTN_CLASS,
+				TREE_FLASH_CLASS
 			}
 		};
 	}

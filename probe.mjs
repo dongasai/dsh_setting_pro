@@ -617,6 +617,10 @@ function createFakeDom() {
 			className: '',
 			dataset: {},
 			style: { setProperty() {}, removeProperty() {} },
+			/** 点击记录：树工具测试用它断言「点了官方行本身」（onToggle 的唯一入口）。 */
+			clicks: [],
+			/** 滚动记录：定位命中时调 scrollIntoView，断言「真的滚过去了」。 */
+			scrolled: [],
 			// 语义同浏览器：只要在文档树里（body 及其后代）就算 connected。
 			// 注意别写成「一路走到根再比对 body」——body 的父是 documentElement，那样永远是 false。
 			get isConnected() {
@@ -631,6 +635,9 @@ function createFakeDom() {
 				if (element.parent === null) return null;
 				const index = element.parent.children.indexOf(element);
 				return index === -1 ? null : (element.parent.children[index + 1] ?? null);
+			},
+			get parentElement() {
+				return element.parent;
 			},
 			setAttribute(name, value) {
 				element.attributes.set(name, String(value));
@@ -663,14 +670,38 @@ function createFakeDom() {
 				element.parent = null;
 			},
 			matches(selector) {
-				if (selector === 'svg') return element.tagName === 'SVG';
-				if (selector === 'button') return element.tagName === 'BUTTON';
+				// 通用标签选择器：'svg'/'path'/'button' 等一律按 tagName 大写比对
+				// （不能只写死 'svg'/'button'，图标里的 path 就是踩过的坑）。
+				if (/^[a-z][a-z0-9-]*$/iu.test(selector)) return element.tagName === selector.toUpperCase();
 				if (selector === '[data-window-drag]') return element.hasAttribute('data-window-drag');
 				if (selector === '[aria-hidden="true"]') return element.getAttribute('aria-hidden') === 'true';
+				// 复合属性选择器：[a="1"][b="2"] 逐组判（树工具定位会连写两个）。
+				const attrGroups = /(?:\[[A-Za-z0-9_-]+(?:\^)?="[^"]*"\])+/gu.exec(selector);
+				if (attrGroups !== null) {
+					const parts = attrGroups[0].match(/\[[A-Za-z0-9_-]+(?:\^)?="[^"]*"\]/gu) ?? [];
+					const rest = selector.slice(attrGroups[0].length);
+					for (const part of parts) {
+						const attr = /^\[([A-Za-z0-9_-]+)(\^)?="([^"]*)"\]$/u.exec(part);
+						if (attr === null) continue;
+						const value = element.getAttribute(attr[1]);
+						if (value === null) return false;
+						if (attr[2] === '^') { if (!value.startsWith(attr[3])) return false; }
+						else if (value !== attr[3]) return false;
+					}
+					return rest === '' ? true : element.matches(rest);
+				}
 				const classContains = /^\[class\*="([^"]+)"\]$/u.exec(selector);
 				if (classContains !== null) return String(element.className).includes(classContains[1]);
 				if (selector.startsWith('.')) return String(element.className).split(/\s+/u).includes(selector.slice(1));
 				return false;
+			},
+			/** 点击：记录 + 触发 onclick（真浏览器的 .click() 会派发 onClick，假 DOM 模拟这一段）。 */
+			click() {
+				element.clicks.push({ key: element.getAttribute('data-row-key') });
+				if (typeof element.onclick === 'function') element.onclick();
+			},
+			scrollIntoView() {
+				element.scrolled.push(true);
 			},
 			querySelectorAll(selector) {
 				const found = [];
@@ -743,6 +774,133 @@ function createFakeDom() {
 		document.body.appendChild(strip);
 		return strip;
 	})();
+
+	/**
+	 * 造一棵「工作区树」，**照官方 `dsh-client-ui-workspace` 的结构**（宽屏态）：
+	 *
+	 * ```
+	 * root(_root)
+	 * └─ sectionHeader(_sectionHeader)
+	 *    ├─ sectionLabel(_sectionLabel)
+	 *    ├─ searchSlot(_searchSlot)          ← 树工具的锚点（类名后缀 bundle 唯一）
+	 *    └─ headerActions(_headerActions)    ← 官方两枚按钮（max-width:60px）
+	 * └─ listArea
+	 *    └─ treeBody → list → groupSection(workspace:<key>, aria-expanded)
+	 *       ├─ ProjectRowItem：含 _folderActive 图标标记（含当前会话的祖先才有）
+	 *       └─ role=group → 子 groupSection / session 行(data-row-key=session:<id>, aria-selected)
+	 * ```
+	 *
+	 * `options`：
+	 * - `expanded`：`Map<groupKey, boolean>`，每个分组的展开态（默认 false）。
+	 * - `marked`：`Set<groupKey>`，哪些分组带 `_folderActive` 标记（官方按 containsCurrent 打）。
+	 * - `currentSession`：当前会话 id（对应的 session 行带 `aria-selected="true"`）；null = 无当前会话。
+	 * - `sessions`：`Map<groupKey, sessionIds[]>`，每个分组下的会话（默认空）。
+	 * - `onGroupClick`：分组行被点时的回调（模拟官方 onToggle：翻转 expanded 并决定子树渲染与否）。
+	 *   返回 `boolean`：true = 现在是展开态（子树已挂回 DOM）。
+	 * - `flat`：true = 不渲染任何分组行（扁平分组 / 搜索结果态），测「静默不画」。
+	 * - `searching`：true = searchSlot 带 `_searchSlotExpanded`，测「搜索展开按钮组藏起来」。
+	 *
+	 * 树工具通过 `row.click()` 操作：真实浏览器里它会派发 onClick → 官方 onToggle；
+	 * 假 DOM 的 click 直接调 onclick，由这里的回调模拟「展开 → 子树挂回 DOM / 收起 → 摘掉」。
+	 */
+	document.__buildWorkspaceTree = (options = {}) => {
+		const expanded = options.expanded instanceof Map ? options.expanded : new Map();
+		const marked = options.marked instanceof Set ? options.marked : new Set();
+		const sessions = options.sessions instanceof Map ? options.sessions : new Map();
+		const currentSession = options.currentSession ?? null;
+		const onGroupClick = typeof options.onGroupClick === 'function' ? options.onGroupClick : null;
+		const log = [];
+
+		const root = makeElement('div');
+		root.className = 'Bh_root';
+		const header = makeElement('div');
+		header.className = 'Bh_sectionHeader';
+		const label = makeElement('span');
+		label.className = 'Bh_sectionLabel';
+		label.textContent = '工作区';
+		const slot = makeElement('div');
+		slot.className = options.searching === true ? 'Bh_searchSlot Bh_searchSlotExpanded' : 'Bh_searchSlot';
+		const actions = makeElement('div');
+		actions.className = 'Bh_headerActions';
+		actions.appendChild(makeElement('button')).className = 'Bh_iconButton';
+		actions.appendChild(makeElement('button')).className = 'Bh_iconButton';
+		header.appendChild(label);
+		header.appendChild(slot);
+		header.appendChild(actions);
+
+		const listArea = makeElement('div');
+		listArea.className = 'Bh_listArea';
+		const treeBody = makeElement('div');
+		treeBody.className = 'Bh_treeBody';
+		const list = makeElement('div');
+		list.className = 'Bh_list';
+		treeBody.appendChild(list);
+		listArea.appendChild(treeBody);
+
+		/**
+		 * 造一个分组行并**按展开态决定子树是否挂进 DOM**（照官方
+		 * `group.expanded ? children.map(...) : []`）。
+		 * @param {string} key 分组键（row key = `workspace:<key>`）
+		 * @param {string[]} childrenKeys 子分组键
+		 */
+		const buildGroup = (key, childrenKeys = []) => {
+			const section = makeElement('div');
+			section.className = 'Bh_groupSection';
+			const row = makeElement('div');
+			row.setAttribute('data-row-key', 'workspace:' + key);
+			row.setAttribute('role', 'treeitem');
+			row.setAttribute('aria-expanded', String(expanded.get(key) === true));
+			const folder = makeElement('span');
+			folder.className = marked.has(key) ? 'Bh_slot Bh_folder Bh_folderActive' : 'Bh_slot Bh_folder';
+			const text = makeElement('span');
+			text.className = 'Bh_projectText';
+			text.textContent = '分组' + key;
+			row.appendChild(folder);
+			row.appendChild(text);
+			section.appendChild(row);
+			// 官方行本身的 onClick = onToggle：翻转 expanded + 收起时 dropWatermarks。
+			// 假树里由回调决定「子树挂回 / 摘掉」，并记录每次点击供断言。
+			row.onclick = () => {
+				const next = !(expanded.get(key) === true);
+				log.push({ key, next });
+				if (onGroupClick !== null) onGroupClick(key, next);
+				else expanded.set(key, next);
+				row.setAttribute('aria-expanded', String(next));
+				if (next) mountChildren();
+				else section.querySelectorAll('[role="group"]').forEach((group) => group.remove());
+			};
+			/** 子树容器：只有展开时才挂（官方 childRows = group.expanded ? children : []）。 */
+			const mountChildren = () => {
+				if (section.querySelectorAll('[role="group"]').length > 0) return;
+				const group = makeElement('div');
+				group.setAttribute('role', 'group');
+				for (const childKey of childrenKeys) group.appendChild(buildGroup(childKey, childTree.get(childKey) ?? []));
+				for (const sessionId of sessions.get(key) ?? []) {
+					const session = makeElement('div');
+					session.setAttribute('data-row-key', 'session:' + sessionId);
+					session.setAttribute('aria-selected', String(sessionId === currentSession));
+					session.className = 'Bh_sessionRow';
+					group.appendChild(session);
+				}
+				section.appendChild(group);
+			};
+			if (expanded.get(key) === true) mountChildren();
+			return section;
+		};
+
+		/** 分组树形：parentKey -> [childKeys]。 */
+		const childTree = options.tree instanceof Map ? options.tree : new Map();
+
+		if (options.flat !== true) {
+			// 根分组键固定为空串（官方根分组的 key 就是 ''），row key = 'workspace:'。
+			for (const rootKey of options.roots ?? ['']) list.appendChild(buildGroup(rootKey, childTree.get(rootKey) ?? []));
+		}
+
+		root.appendChild(header);
+		root.appendChild(listArea);
+		document.body.appendChild(root);
+		return { root, header, slot, list, log };
+	};
 	return document;
 }
 
@@ -1315,6 +1473,185 @@ check('按钮: 排程按钮不再因 !supported 被禁用', !clientSource.includ
 check('按钮: 只有动作进行中才禁用', /disabled: working,/u.test(clientSource));
 check('按钮: 取消排程仍只在已排程时可用', /disabled: !armed \|\| working,/u.test(clientSource));
 check('真回执防护: 非 JSON 响应不当成功（含 missing 标记）', clientSource.includes("includes('application/json')") && clientSource.includes('missing: true'));
+
+// #endregion
+
+// #region 8c. 工作区树快捷按钮：收起/展开 + 定位当前会话（假树 DOM，点行模拟 onToggle）
+
+// 纯函数先测（决策逻辑不依赖 DOM）。
+equal('树纯函数: 有展开行 → 收起语义', clientModule.probe.treeToggleAction(3), 'collapse');
+equal('树纯函数: 全折起 → 展开语义', clientModule.probe.treeToggleAction(0), 'expand');
+const markedRows = [
+	{ key: 'workspace:', expanded: true, marked: false },
+	{ key: 'workspace:a', expanded: false, marked: true },
+	{ key: 'workspace:a1', expanded: true, marked: true }
+];
+equal('树纯函数: 折叠的标记祖先取最深那个', clientModule.probe.treeCollapsedMarkedAncestor(markedRows), 'workspace:a');
+equal('树纯函数: 没有折叠标记祖先 → null', clientModule.probe.treeCollapsedMarkedAncestor([...markedRows.slice(0, 1), { key: 'workspace:a', expanded: true, marked: true }]), null);
+equal('树纯函数: 已展开的标记行取最深那个', clientModule.probe.treeDeepestMarkedExpanded(markedRows), 'workspace:a1');
+equal('树纯函数: 无标记行 → null', clientModule.probe.treeDeepestMarkedExpanded([{ key: 'workspace:', expanded: true, marked: false }]), null);
+equal('树纯函数: 子分组点击取第一个折叠的', clientModule.probe.treeDescendantClick({ children: [{ key: 'x', expanded: true }, { key: 'y', expanded: false }] }), 'y');
+equal('树纯函数: 子分组全展开 → null', clientModule.probe.treeDescendantClick({ children: [{ key: 'x', expanded: true }] }), null);
+check('树常量: 类名前缀走 dspro_*（命名约定）',
+	clientModule.probe.TREE_TOOLBAR_CLASS.startsWith('dspro_')
+	&& clientModule.probe.TREE_BTN_CLASS.startsWith('dspro_')
+	&& clientModule.probe.TREE_FLASH_CLASS.startsWith('dspro_'));
+
+// 源码断言：DOM 注入那几条纪律。
+check('树注入: 锚点是 _searchSlot（类名后缀，哈希会变本地名稳定）', clientSource.includes('[class*="_searchSlot"]'));
+check('树注入: 行锚点用 data-row-key 前缀（不靠 className）', clientSource.includes("startsWith('workspace:')"));
+check('树注入: 操作靠 row.click()（走官方 onToggle，含 dropWatermarks）', /\.row\.click\(\)/u.test(clientSource));
+check('树注入: 不写死色值，flash/按钮只用主题 token',
+	!/\.dspro_tree(Btn|Flash|Toolbar)\{[^}]*#[0-9a-f]{3,8}/iu.test(clientSource)
+	&& clientSource.includes('var(--dsw-alias-state-business-primary)'));
+check('树注入: 不用 innerHTML（约束 20）', !clientSource.includes('innerHTML'));
+check('树注入: 逐轮等重渲染有上限（不无限点）', clientSource.includes('rounds > TREE_ROUNDS_MAX'));
+check('树注入: 收起/展开二合一（同一按钮两种语义）',
+	clientSource.includes("anyExpanded ? 'treeCollapseAll' : 'treeExpandAll'"));
+// 复用 region 8 已有的 `usedKeys`：新加的三个文案键必须在两本字典里都有。
+for (const treeKey of ['treeCollapseAll', 'treeExpandAll', 'treeLocateCurrent']) {
+	check('字典: 树按钮文案键同时进 zh/en — ' + treeKey,
+		Object.prototype.hasOwnProperty.call(dict.zh, treeKey) && Object.prototype.hasOwnProperty.call(dict.en, treeKey));
+}
+
+// —— DOM 注入路：假树 + 手动 sync ——
+// region 8 的 apply 已经跑过一遍：globalThis.document 当时是 fakeDocument（无工作区树），
+// 树工具那次 sync 找不到锚点、静默不画。这里换一棵带树的假 DOM 重跑 apply。
+const treeDocument = createFakeDom();
+globalThis.document = treeDocument;
+const treeDisposers = [];
+const treeSlots = createFakeSlots();
+const treeModule = clientDefinition.factory((spec) => (spec === 'react' ? fakeReact : (() => { throw new Error('unexpected require'); })()));
+treeModule.apply({
+	effect: (fn) => {
+		const disposer = fn();
+		if (typeof disposer === 'function') treeDisposers.push(disposer);
+		return disposer;
+	},
+	locale: { register: () => () => {}, bind: () => (key) => dict.zh[key] ?? 'MISSING:' + key },
+	slots: treeSlots
+});
+// region 8 那一轮的 30s 对齐定时器还在跑：先把它的 effect 收摊，避免它把节点插进旧树。
+for (const disposer of clientDisposers) disposer();
+
+{
+	// 场景一：根分组展开 + 一个子分组展开 + 当前会话在另一个折叠的子分组里。
+	// 展开态：root=true, a=true（a 里有当前会话的标记链）, b=false（当前会话在 b 里）。
+	const expanded = new Map([['', true], ['a', true], ['b', false]]);
+	const tree = treeDocument.__buildWorkspaceTree({
+		expanded,
+		marked: new Set(['', 'a', 'b']), // 照官方：祖先链 + 已展开且 containsCurrent
+		tree: new Map([['', ['a', 'b']]]),
+		sessions: new Map([['b', ['s1']]]),
+		currentSession: 's1'
+	});
+	treeModule.probe.tree.sync();
+	const toolbar = tree.header.querySelector('[class*="_treeToolbar"]');
+	check('树注入: 按钮组挂在 sectionHeader 上', toolbar !== null);
+	check('树注入: 挂在 searchSlot 的父节点（锚点没选错）', toolbar !== null && toolbar.parentElement === tree.header);
+	check('树注入: 两个按钮（收起/展开二合一 + 定位）',
+		toolbar !== null && toolbar.querySelectorAll('button').length === 2);
+	check('树注入: 按钮带 aria-label（读屏可读）',
+		toolbar !== null && toolbar.querySelectorAll('button')[0].getAttribute('aria-label') === dict.zh.treeCollapseAll);
+
+	// 场景二：收起全部 —— 有展开行 → 点所有 aria-expanded=true 的行。
+	const before = treeDocument.querySelectorAll('[data-row-key^="workspace:"]').map((row) => row.getAttribute('aria-expanded'));
+	toolbar.querySelectorAll('button')[0].click();
+	equal('树操作: 收起全部把根分组与子分组都点了（模拟 onToggle 翻转）', tree.log.length, 2);
+	check('树操作: 收起前确实存在展开行', before.includes('true'));
+
+	// 场景三：全折起后按钮语义翻成「展开全部」。
+	expanded.set('', false);
+	expanded.set('a', false);
+	treeDocument.querySelectorAll('[role="group"]').forEach((group) => group.remove());
+	treeModule.probe.tree.sync();
+	check('树操作: 全折起后按钮文案翻成展开全部',
+		toolbar.querySelectorAll('button')[0].getAttribute('aria-label') === dict.zh.treeExpandAll);
+
+	// 场景四：展开全部 —— 嵌套子分组只有父亲展开后才渲染，逐轮点。
+	tree.log.length = 0;
+	toolbar.querySelectorAll('button')[0].click();
+	await new Promise((resolve) => setTimeout(resolve, 500)); // 逐轮 TREE_ROUND_MS=60ms，几轮够
+	check('树操作: 展开全部逐轮点到叶子（点了不止一轮）', tree.log.length >= 3, JSON.stringify(tree.log));
+	const allExpanded = treeDocument.querySelectorAll('[data-row-key^="workspace:"]').every((row) => row.getAttribute('aria-expanded') === 'true');
+	check('树操作: 展开全部后所有分组行都是展开态', allExpanded);
+
+	// 场景五：定位当前会话 —— 会话行可见时滚动 + 闪烁。
+	const sessionRow = treeDocument.querySelector('[data-row-key^="session:"][aria-selected="true"]');
+	check('树定位: 当前会话行在假树里', sessionRow !== null);
+	if (sessionRow !== null) sessionRow.scrolled = [];
+	toolbar.querySelectorAll('button')[1].click();
+	check('树定位: 命中时调 scrollIntoView', sessionRow !== null && sessionRow.scrolled.length === 1);
+	check('树定位: 命中时挂 flash class（动画描边）',
+		sessionRow !== null && String(sessionRow.className).includes(clientModule.probe.TREE_FLASH_CLASS));
+	await new Promise((resolve) => setTimeout(resolve, 1400 + 300));
+	check('树定位: flash class 到时撤掉', sessionRow !== null && !String(sessionRow.className).includes(clientModule.probe.TREE_FLASH_CLASS));
+}
+
+{
+	// 场景六：当前会话被折叠遮住 —— 逐轮展开祖先链再定位。
+	// 先把场景一的树根摘掉：sync() 靠 querySelector 找锚点，旧树不摘会命中旧 header。
+	const oldRoot = treeDocument.body.children.find((child) => String(child.className) === 'Bh_root');
+	if (oldRoot !== undefined) oldRoot.remove();
+	const expanded = new Map([['', false]]);
+	const tree = treeDocument.__buildWorkspaceTree({
+		expanded,
+		marked: new Set(['']),
+		tree: new Map([['', ['a']]]),
+		sessions: new Map([['a', ['s2']]]),
+		currentSession: 's2'
+	});
+	treeModule.probe.tree.sync();
+	const toolbar = tree.header.querySelector('[class*="_treeToolbar"]');
+	toolbar.querySelectorAll('button')[1].click();
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	check('树定位: 折叠祖先被逐轮点开', tree.log.some((entry) => entry.key === '' && entry.next === true));
+}
+
+// 场景七：无锚点（rail 模式 / 扁平分组 / 搜索结果态）→ 静默不画，不抛错。
+{
+	const flatDocument = createFakeDom();
+	const flatModule = clientDefinition.factory((spec) => (spec === 'react' ? fakeReact : (() => { throw new Error('unexpected require'); })()));
+	const flatDisposers = [];
+	globalThis.document = flatDocument;
+	flatModule.apply({
+		effect: (fn) => {
+			const disposer = fn();
+			if (typeof disposer === 'function') flatDisposers.push(disposer);
+			return disposer;
+		},
+		locale: { register: () => () => {}, bind: () => (key) => dict.zh[key] ?? 'MISSING:' + key },
+		slots: createFakeSlots()
+	});
+	// 扁平分组：没有 workspace: 分组行。
+	flatDocument.__buildWorkspaceTree({ flat: true });
+	flatModule.probe.tree.sync();
+	check('树注入: 扁平分组态静默不画（不抛错）', flatDocument.querySelector('[class*="_treeToolbar"]') === null);
+	// 搜索展开：searchSlot 带Expanded后缀。
+	const searchDocument = createFakeDom();
+	globalThis.document = searchDocument;
+	const searchTree = searchDocument.__buildWorkspaceTree({
+		expanded: new Map([['', true]]),
+		marked: new Set(['']),
+		searching: true
+	});
+	flatModule.probe.tree.sync();
+	const toolbar2 = searchTree.header.querySelector('[class*="_treeToolbar"]');
+	check('树注入: 搜索展开时按钮组标记隐藏（不挡搜索框）',
+		toolbar2 !== null && toolbar2.getAttribute('data-hidden') === 'true');
+	for (const disposer of flatDisposers) disposer();
+}
+
+// 场景八：卸载 —— 按钮组撤掉、异步轮次作废。
+globalThis.document = treeDocument;
+treeModule.probe.tree.sync();
+const toolbar3 = treeDocument.querySelector('[class*="_treeToolbar"]');
+check('树注入: 换回树 DOM 后按钮组重新挂回（30s 轮询 / sync 句柄）', toolbar3 !== null);
+for (const disposer of treeDisposers) disposer();
+check('卸载: 树按钮组撤掉', treeDocument.querySelector('[class*="_treeToolbar"]') === null);
+// apply 里那几份常驻定时器仍在跑：把 globalThis.document 恢复到 region 8 的假 DOM，
+// 让收尾段（region 15 文档自洽）看到的 document 稳定。
+globalThis.document = fakeDocument;
 
 // #endregion
 

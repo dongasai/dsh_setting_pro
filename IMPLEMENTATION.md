@@ -423,6 +423,40 @@ title 元素的 MutationObserver（官方一写就感知）。
 目标串与当前串相同就不写（否则轮询空转也会把名字越叠越多）。分隔符只认**最后一个**「 — 」，
 名字里带破折号也要完整保留。卸载时把官方原文还回去。
 
+### 6. 工作区树快捷按钮：为什么 DOM 注入、为什么收起/展开二合一、为什么逐轮展开（2026-11-03）
+
+用户连提两条：「给工作区 tree 增加一键收起/展开按钮」「增加一键定位当前会话按钮」，
+澄清后指 DSH Web 左侧栏的**工作区会话树**（`dsh-client-ui-workspace` 那棵），不是任何插件自己的树。
+
+**为什么 DOM 注入而不是槽位**：这棵树由官方 `dsh-client-ui-workspace` 渲染，分区头
+（搜索框那一行）不是任何官方槽位；官方拆包机制 `require.async('./client.<name>.js')` 是**异步**的，
+而这两个按钮要求**常驻可见**（一进页面就在），等不了异步加载。所以走与 `startBrandExtras` 同款的
+DOM 注入：锚点用**类名后缀** `[class*="_searchSlot"]`（官方 CSS Modules 哈希会变、本地名稳定），
+取其 `parentElement` 即分区头 `sectionHeader`，按钮组插在 `_headerActions` 旁。
+rail 模式 / 扁平分组 / 搜索结果态**没有**这个分区头 → 锚点找不到就**静默不画**（不抛错、
+不影响官方树）；搜索输入展开时官方把 `_headerActions` 藏了，按钮组跟着标 `data-hidden`。
+
+**为什么收起/展开是同一个按钮**：状态只有两种（有分组展开着 / 全折），一个按钮按当前状态
+出文案（`aria-expanded="true"` 的行存在 → 「收起全部分组」，点**所有**展开行；全折 → 「展开全部分组」），
+比两个按钮省一半布局、也不会出现「两个都点」的歧义。点击走**官方自己的 `onToggle`**
+（`row.click()`），不自己改树的状态 —— 官方交互怎么改，收起/展开跟着怎么走。
+
+**为什么展开要逐轮**：`group.expanded ? children : []` —— 嵌套分组**只有父层展开后才挂进 DOM**。
+所以「展开全部」不能一次点完：点一轮 → 等 React 重渲染把下一层挂出来 → 再点，
+`TREE_ROUND_MS=60ms` 间隔、`TREE_ROUNDS_MAX=24` 上限（防病态深树死循环）。
+收起则没这问题（一次点所有展开行即可）。
+
+**为什么定位要按 `session:` 前缀查整棵子树**：`collectRows` 只收集 `workspace:` 分组行，
+会话行不在里面 —— 实现时第一版就栽在这（定位永远静默、什么都没发生）。
+命中 `aria-selected="true"` 的会话行后：`scrollIntoView({block:'nearest'})` + 挂
+`.dspro_treeFlash` class 闪烁（`TREE_FLASH_MS=1400ms`，定时器双保险撤 class，不往 DOM 塞永久结构）。
+当前会话被**折叠祖先**遮住时，先逐轮点开带 `_folderActive` 的祖先（每轮重新收集，token 作废旧轮次）。
+找不到当前会话行且树为空则静默。
+
+**常驻对齐**：30s `sync` 轮询 + `MutationObserver` + 手动 `treeState.sync` 句柄（假 DOM 不跑
+observer/interval，探针得能主动踹一脚）；`dispose()` 撤按钮组、observer、定时器。
+文案三键进 DICT **zh/en 两份**。
+
 ## 相关文件
 
 | 文件 | 作用 |
@@ -431,5 +465,5 @@ title 元素的 MutationObserver（官方一写就感知）。
 | [AGENTS.md](AGENTS.md) | 给 agent 的约束与改动连带项（29 条硬性约束，`awk '/^## 硬性约束/,/^## AI/' AGENTS.md \| grep -c '^[0-9]\+\. \*\*'`） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（原始记录照搬；新增条目写这里，不往 AGENTS 那节堆） |
 | [index.js](index.js) | Host 半边：7 条路由 + 3 个工具（带网关注册/注销）+ 重启引擎 + 版本检查 + 状态文件存取 |
-| [client.js](client.js) | 浏览器半边：CSS 覆盖、设置页（三分区）、品牌区顶替、DOM 兜底、排程徽标、那一行的模型格、更新通道与 logo 箭头、浏览器 tab 标题顶替 |
-| [probe.mjs](probe.mjs) | 静态回归探针（410 项，不出网、不写真实状态文件） |
+| [client.js](client.js) | 浏览器半边：CSS 覆盖、设置页（三分区）、品牌区顶替、DOM 兜底、排程徽标、那一行的模型格、更新通道与 logo 箭头、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入） |
+| [probe.mjs](probe.mjs) | 静态回归探针（447 项，不出网、不写真实状态文件） |

@@ -13,11 +13,39 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 410）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 已知的两处漂移：① 探针项数（现 447）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
 > 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
 > （2026-10-18 用户指定，探针已把这两个值钉住）。
 
 ## 变更记录 (Changelog)
+
+- `2026-11-03T01:50:00+0800` · **功能：工作区树一键收起/展开 + 一键定位当前会话（0.13.0）**。
+  用户连提两条：先「给工作区 tree 增加一键收起/展开按钮」，再「增加一键定位当前会话按钮」。
+  澄清后指的是 **DSH Web 左侧栏的工作区会话树**（`dsh-client-ui-workspace` 那棵），不是任何插件自己的树。
+  实现（`client.js` 新增 `startTreeTools(t)`，`apply()` 里挂 effect；探针新增假树 DOM）：
+  ① 锚点 `[class*="_searchSlot"]`（官方 CSS Modules 哈希会变、本地名稳定）→ 取其 `parentElement`
+  即分区头 `sectionHeader`，按钮组插在 `_headerActions` 旁；rail 模式 / 扁平分组 / 搜索结果态
+  没有 `_searchSlot` → 静默不画；搜索输入展开时官方把 `_headerActions` 藏了，按钮组跟着标 `data-hidden`；
+  ② **收起/展开是同一个按钮**：`collectRows` 收集 `data-row-key^="workspace:"` 的分组行，
+  有任一行 `aria-expanded="true"` → 文案「收起全部分组」（点所有展开行，走官方 `onToggle`）；
+  全折 → 文案「展开全部分组」（点所有折叠行）。展开有**逐轮机制**：点一轮 → 等 React 重渲染
+  把下一层挂出来 → 再点，`TREE_ROUND_MS=60ms` 间隔、`TREE_ROUNDS_MAX=24` 上限，防病态深树死循环；
+  ③ **定位当前会话**：`querySelectorAll('[data-row-key^="session:"]')` 里找
+  `aria-selected="true"` 的行 → 命中则 `scrollIntoView({block:'nearest'})` + 挂 `.dspro_treeFlash`
+  class 闪烁（`TREE_FLASH_MS=1400ms`，定时器双保险撤 class）；被折叠祖先遮住时先逐轮点开
+  折叠的 `_folderActive` 祖先（每轮重新收集，token 作废旧轮次）；找不到当前会话行且树为空则静默；
+  ④ 常驻 30s `sync` 轮询 + `MutationObserver` 对齐 + 手动 `treeState.sync` 句柄（与 tabTitle 同款，
+  假 DOM 不跑 observer/interval，探针得能主动踹一脚）；`dispose()` 撤按钮组、observer、定时器；
+  ⑤ 图标手写 16×16 svg 描边（与更新箭头同款，不引官方私有图元）；文案三键
+  `treeCollapseAll` / `treeExpandAll` / `treeLocateCurrent` 进 DICT **zh/en 两份**；
+  ⑥ 约束纪律：不写死色值（只用 `--dsw-alias-state-business-primary` token）、不用 `innerHTML`
+  （约束 20）、不新增 localStorage 键、不新增路由、不改 `control.status()` 字段。
+  探针 410 → **447 项**（18 类，新增第 8c 块：纯函数、注入、收起/展开、定位可见/被遮、闪烁撤除、
+  扁平/搜索态静默、卸载）。纯决策函数 `treeToggleAction` / `treeCollapsedMarkedAncestor` /
+  `treeDeepestMarkedExpanded` / `treeDescendantClick` 从 probe 导出直接测。
+  连带文档：README 功能表 / 界面走查 / 验证清单；AGENTS 测试策略新增第 18 类、文件索引、结构图
+  加树节点、版本阶梯加 0.13.0；IMPLEMENTATION 新增一节；`package.json` 版本 0.12.0 → **0.13.0**、tag `0.13`。
+  只改 `client.js` 与 `probe.mjs` → **刷新浏览器页面**即生效，Host 半边没动、不用重启 dsh。
 
 - `2026-11-01T14:40:00+0800` · **功能：机器名顶替浏览器 tab 的 title（0.12.0）**。
   用户报：「host name 未修改 浏览器tab的title」。机器名原先只顶左上角品牌区，多机开多个 tab 时
