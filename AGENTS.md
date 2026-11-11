@@ -48,7 +48,7 @@
 
 ```mermaid
 graph TD
-    R["(根) dsh_setting_pro<br/>@dongasai/dsh-setting-pro 0.13.0"]
+    R["(根) dsh_setting_pro<br/>@dongasai/dsh-setting-pro 0.13.1"]
     R --> P["cordis.patch.yml<br/>insert id=setting-pro"]
     R --> M["package.json<br/>dsh.bundle.patch / dsh.client"]
     R --> H["index.js · Host 半边<br/>路由 + 工具 + 重启引擎"]
@@ -432,8 +432,11 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   → 未注册时 SPA 兜底回 `200 text/html`，已注册（未认证）回 `403 application/json`。
   对照物：`/workspace-editor/write`（dsh_editor 的路由）一直是后者。别被 200 骗了。
 - 别把 `--dump-config` 的 EROFS 当 bug 去改 dsh 或 profile：那是沙箱只读，不是仓库问题。
-- 版本认知：`0.13.0`（当前，tag `0.13`）= 0.12.0 全部内容 + **工作区树快捷按钮**
+- 版本认知：`0.13.1`（当前，tag `0.13.1`）= 0.13.0 全部内容 + **手写 SVG 图标的命名空间修复**
+  （`createSvg()` 走 `createElementNS`，修「按钮在、图标全空」；见约束 30 与 CHANGELOG 0.13.1 条目）。
+  `0.13.0`（tag `0.13`，**本地有、远端没有**）= 0.12.0 全部内容 + **工作区树快捷按钮**
   （左侧栏会话树分区头的两个 DOM 注入按钮：收起/展开二合一 + 定位当前会话，见 CHANGELOG 0.13.0 条目）。
+  ⚠️ 那个 `0.13` tag **带的是有 bug 的版本**（图标落进 HTML 命名空间、按钮看不见），不要推它、也别让人装它。
   `0.12.0`（tag `0.12`）= 0.11.0 全部内容 + **机器名顶替浏览器 tab 的 title**
   （`会话 — DeepSeek Harness` → `会话 — 机器名`；没名字完全不动官方 title）。
   `0.11.0`（tag `0.11`）= 0.10.0 全部内容 + **「运行中」状态指示整体移除**
@@ -448,7 +451,9 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   `0.3.0` = 重启与最后启动时间；`0.2.0` = 只有尺寸的独立「高级设置」页；
   `0.1.0` = 控制项塞在「通用」里的旧版。README 与探针里 `settings.general.item` 那条断言是相对旧版的。
 - 本仓库已入 git 且有远端：`origin = git@github.com:dongasai/dsh_setting_pro.git`，
-  分支 `main`（已设 upstream），当前 tag `0.13`（附注标签，指向 `package.json` 的 `0.13.0`）。
+  分支 `main`（已设 upstream），当前 tag `0.13.1`（附注标签，指向 `package.json` 的 `0.13.1`）。
+  ⚠️ 本地还留着一个**未推送**的 `0.13` tag（指向 0.13.0 那个有 bug 的提交）：它从未到过远端，
+  别推、别复用；发版一律用新号（0.13.1 起）。
   `git status` / `git log` 可用。提交信息按上面的中文约定格式；**发版三处一起动**：
   `package.json` 的 `version`、git tag（裸版本号）、本文件与 README 的版本行。
   提醒：首个 tag 是 `0.10`，0.1.0…0.9.0 没有 tag，只是文档里的版本阶梯。
