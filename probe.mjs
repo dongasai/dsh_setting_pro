@@ -627,6 +627,13 @@ function createFakeDom() {
 			textContent: '',
 			className: '',
 			dataset: {},
+			/** 几何/滚动：默认全是 0（「没有几何信息」那条路）。假树会按需挂上真实值。 */
+			rect: null,
+			rectOf: null,
+			overflowY: 'visible',
+			scrollTop: 0,
+			scrollHeight: 0,
+			clientHeight: 0,
 			style: { setProperty() {}, removeProperty() {} },
 			/** 点击记录：树工具测试用它断言「点了官方行本身」（onToggle 的唯一入口）。 */
 			clicks: [],
@@ -703,6 +710,9 @@ function createFakeDom() {
 				}
 				const classContains = /^\[class\*="([^"]+)"\]$/u.exec(selector);
 				if (classContains !== null) return String(element.className).includes(classContains[1]);
+				// 裸属性选择器（`[data-row-key]`）：只判存在，不判值。
+				const bareAttr = /^\[([A-Za-z0-9_-]+)\]$/u.exec(selector);
+				if (bareAttr !== null) return element.hasAttribute(bareAttr[1]);
 				if (selector.startsWith('.')) return String(element.className).split(/\s+/u).includes(selector.slice(1));
 				return false;
 			},
@@ -711,8 +721,36 @@ function createFakeDom() {
 				element.clicks.push({ key: element.getAttribute('data-row-key') });
 				if (typeof element.onclick === 'function') element.onclick();
 			},
-			scrollIntoView() {
-				element.scrolled.push(true);
+			/** 滚动：**记录传入的 options**（定位按钮必须说 `block:'center'`，不能是 `nearest`）。 */
+			scrollIntoView(options) {
+				element.scrolled.push(options === undefined ? null : options);
+			},
+			/** 视口几何：默认 0×0（没几何信息的路走「退回 scrollIntoView」那条）。
+			 *  假树会给滚动容器和行挂上真实几何（见 `__buildWorkspaceTree` 的 `scroll` 选项）。 */
+			getBoundingClientRect() {
+				if (typeof element.rectOf === 'function') {
+					const dynamic = element.rectOf();
+					return {
+						top: dynamic.top,
+						height: dynamic.height,
+						bottom: dynamic.top + dynamic.height,
+						left: 0,
+						right: 0,
+						width: 0
+					};
+				}
+				const rect = element.rect;
+				if (rect === null || rect === undefined) {
+					return { top: 0, height: 0, bottom: 0, left: 0, right: 0, width: 0 };
+				}
+				return {
+					top: rect.top,
+					height: rect.height,
+					bottom: rect.top + rect.height,
+					left: 0,
+					right: 0,
+					width: 0
+				};
 			},
 			querySelectorAll(selector) {
 				const found = [];
@@ -851,6 +889,33 @@ function createFakeDom() {
 		listArea.appendChild(treeBody);
 
 		/**
+		 * 滚动几何：给了 `options.scroll` 就把 `_list` 做成真滚动容器（`overflow-y:auto` +
+		 * clientHeight/scrollHeight + 每行的视口位置按「行号 × 行高 − scrollTop」算）。
+		 * 不给则保持 0 几何 —— 那条路走「没有几何信息 → 退回 scrollIntoView」的兜底。
+		 * 定位按钮要判「滚到正中」，就必须有这套数字（没有它就永远只测得到兜底）。
+		 */
+		const scroll = options.scroll ?? null;
+		const rowHeight = scroll === null ? 0 : (scroll.rowHeight ?? 24);
+		const rowPadTop = scroll === null ? 0 : (scroll.paddingTop ?? 0);
+		if (scroll !== null) {
+			list.overflowY = 'auto';
+			list.rect = { top: scroll.boxTop ?? 0, height: scroll.boxHeight };
+			list.clientHeight = scroll.boxHeight;
+			list.scrollHeight = scroll.contentHeight ?? scroll.boxHeight * 3;
+			list.scrollTop = scroll.initialScrollTop ?? 0;
+		}
+		/** 给一行挂上「按当前 scrollTop 算出的视口位置」（行号按 list 内的文档顺序数）。 */
+		const attachGeometry = (row) => {
+			if (scroll === null) return;
+			row.rectOf = () => {
+				const rows = list.querySelectorAll('[data-row-key]');
+				const index = rows.indexOf(row);
+				const offset = rowPadTop + Math.max(0, index) * rowHeight;
+				return { top: list.rect.top + offset - list.scrollTop, height: rowHeight };
+			};
+		};
+
+		/**
 		 * 造一个分组行并**按展开态决定子树是否挂进 DOM**（照官方
 		 * `group.expanded ? children.map(...) : []`）。
 		 * @param {string} key 分组键（row key = `workspace:<key>`）
@@ -907,6 +972,10 @@ function createFakeDom() {
 		if (options.flat !== true) {
 			// 根分组键固定为空串（官方根分组的 key 就是 ''），row key = 'workspace:'。
 			for (const rootKey of options.roots ?? ['']) list.appendChild(buildGroup(rootKey, childTree.get(rootKey) ?? []));
+		}
+		// 树造好之后统一挂几何：行的视口位置按「当前 scrollTop」现算（滚动后旧值就该失效）。
+		if (scroll !== null) {
+			for (const row of list.querySelectorAll('[data-row-key]')) attachGeometry(row);
 		}
 
 		root.appendChild(header);
@@ -977,6 +1046,11 @@ globalThis.window = {
 		for (const listener of listeners.get(event.type) ?? []) listener(event);
 	},
 	confirm: () => true,
+	/** 计算样式：只给滚动判定用（真浏览器有，假 DOM 得照做，否则「找可滚动祖先」全落空）。 */
+	getComputedStyle: (target) => ({
+		overflowY: target?.overflowY ?? 'visible',
+		overflowX: 'visible'
+	}),
 	fetch: async () => ({ ok: false, status: 0, json: async () => null })
 };
 globalThis.CustomEvent = class CustomEvent {
@@ -1626,7 +1700,13 @@ for (const disposer of clientDisposers) disposer();
 	check('树定位: 当前会话行在假树里', sessionRow !== null);
 	if (sessionRow !== null) sessionRow.scrolled = [];
 	toolbar.querySelectorAll('button')[1].click();
-	check('树定位: 命中时调 scrollIntoView', sessionRow !== null && sessionRow.scrolled.length === 1);
+	// 这棵树没给 `scroll` 几何 → 走兜底：`scrollIntoView({block:'center'})`。
+	// 断言的是 **center** 而不是「调过一次」：`nearest` 会把行贴到顶/底边（2026-11-12 报的 bug）。
+	check('树定位: 没有几何信息时退回 scrollIntoView 且居中（block:center，不是 nearest）',
+		sessionRow !== null
+		&& sessionRow.scrolled.length === 1
+		&& sessionRow.scrolled[0] !== null
+		&& sessionRow.scrolled[0].block === 'center');
 	check('树定位: 命中时挂 flash class（动画描边）',
 		sessionRow !== null && String(sessionRow.className).includes(clientModule.probe.TREE_FLASH_CLASS));
 	await new Promise((resolve) => setTimeout(resolve, 1400 + 300));
@@ -1651,6 +1731,53 @@ for (const disposer of clientDisposers) disposer();
 	toolbar.querySelectorAll('button')[1].click();
 	await new Promise((resolve) => setTimeout(resolve, 400));
 	check('树定位: 折叠祖先被逐轮点开', tree.log.some((entry) => entry.key === '' && entry.next === true));
+}
+
+{
+	// 场景六b：定位要把当前会话滚到树容器的**垂直正中**，不是「刚好露出来」。
+	//
+	// 回归背景（2026-11-12 用户报「定位当前会话，定位到树的中间位置，目前是最底部/最顶部」）：
+	// 旧实现只 `scrollIntoView({block:'nearest'})` —— 行在视口外时它只把行**贴到最近的边**，
+	// 于是从树顶看下去点定位，当前会话贴在顶端；从树底看，贴在底端。用户要的是居中。
+	const oldRoot2 = treeDocument.body.children.find((child) => String(child.className) === 'Bh_root');
+	if (oldRoot2 !== undefined) oldRoot2.remove();
+
+	// 纯函数先测：目标 scrollTop = 当前 + 「行中心 → 容器中心的偏移」，并夹在 [0, max]。
+	equal('居中滚动: 行在下方 → 滚到正中', treeModule.probe.treeCenterScrollTop(580, 24, 100, 300, 0, 1200), 342);
+	equal('居中滚动: 内容不足一屏 → 无处可滚（0）', treeModule.probe.treeCenterScrollTop(580, 24, 100, 300, 0, 200), 0);
+	equal('居中滚动: 超上限 → 夹到最大可滚值', treeModule.probe.treeCenterScrollTop(580, 24, 100, 300, 900, 1200), 900);
+	equal('居中滚动: 算出负数 → 夹到 0（不把容器滚出去）', treeModule.probe.treeCenterScrollTop(140, 24, 100, 300, 40, 1200), 0);
+
+	const sessions = new Map([['', Array.from({ length: 40 }, (_, index) => 'n' + (index + 1))]]);
+	const scrollTree = treeDocument.__buildWorkspaceTree({
+		expanded: new Map([['', true]]),
+		marked: new Set(['']),
+		sessions,
+		currentSession: 'n20',
+		// 容器：视口 300 高、内容 1200 高、行高 24、容器 top=100 → 行 n20 在内容第 480px 处。
+		scroll: { boxTop: 100, boxHeight: 300, contentHeight: 1200, rowHeight: 24, initialScrollTop: 0 }
+	});
+	treeModule.probe.tree.sync();
+	const scrollToolbar = scrollTree.header.querySelector('[class*="_treeToolbar"]');
+	const currentRow = scrollTree.root.querySelector('[data-row-key^="session:"][aria-selected="true"]');
+	check('树定位: 带滚动几何的树里有当前会话行', currentRow !== null);
+	scrollTree.list.scrollTop = 0;
+	currentRow.scrolled = [];
+	scrollToolbar.querySelectorAll('button')[1].click();
+	// 期望：list.scrollTop 被设成「让行中心落在容器中心」的值（342），并且**没**去滚外层。
+	const rowRect = currentRow.getBoundingClientRect();
+	const expectedTop = scrollTree.list.rect.top + 300 / 2 - 24 / 2;
+	check('树定位: 当前会话被滚到树容器垂直正中', Math.abs(rowRect.top - expectedTop) <= 1,
+		rowRect.top + ' vs ' + expectedTop);
+	check('树定位: 居中靠改树容器 scrollTop（不是 scrollIntoView 连带滚外层）',
+		currentRow.scrolled.length === 0 && Math.abs(scrollTree.list.scrollTop - 342) <= 1,
+		String(scrollTree.list.scrollTop));
+	check('树定位: 命中时仍挂 flash class',
+		String(currentRow.className).includes(clientModule.probe.TREE_FLASH_CLASS));
+	// 再点一次：已经居中，不该再滚走（幂等，不抖）。
+	const settledTop = currentRow.getBoundingClientRect().top;
+	scrollToolbar.querySelectorAll('button')[1].click();
+	check('树定位: 已居中时重复点不偏移', Math.abs(currentRow.getBoundingClientRect().top - settledTop) <= 1);
 }
 
 // 场景七：无锚点（rail 模式 / 扁平分组 / 搜索结果态）→ 静默不画，不抛错。
@@ -1755,8 +1882,15 @@ check('runtime: supported 是布尔（不猜、不返回 undefined）', typeof f
 check('runtime: supported 与 reason 自洽（true 必带「宿主是…」的原因）',
 	fakeHostStatus.supported === false
 		|| String(fakeHostStatus.reason).startsWith('宿主是'));
-check('runtime: unit 形状正确（.service 或兜底 dsh）',
-	typeof fakeHostStatus.unit === 'string' && /^[A-Za-z0-9@._-]+\.service$/u.test(fakeHostStatus.unit));
+// ⚠️ 兜底单元名是 `dsh`（**不是** `.service`），所以这里必须同时接受两种形状 ——
+// 只写 `/^…\.service$/` 的话，「本进程不在 systemd 服务里」（沙箱里的常态）会让探针变红，
+// 又回到约束 27 那条纪律：探针绿不绿不能取决于它在哪跑。
+// 兜底名从 `resolveUnit` 现取（不写死字符串，改了兜底名这条断言跟着走）。
+const FALLBACK_UNIT_NAME = resolveUnit({ cgroup: () => '0::/user.slice/x.scope\n' }).unit;
+check('runtime: unit 形状正确（.service 或兜底名）',
+	typeof fakeHostStatus.unit === 'string'
+	&& (/^[A-Za-z0-9@._-]+\.service$/u.test(fakeHostStatus.unit)
+		|| fakeHostStatus.unit === FALLBACK_UNIT_NAME));
 check('runtime: unitSource 取已知三档之一', ['cgroup', 'env', 'fallback'].includes(fakeHostStatus.unitSource));
 check('runtime: 不支持时带着原因', typeof fakeHostStatus.reason === 'string' && fakeHostStatus.reason !== '');
 check('runtime: parentManaged 只是展示字段（布尔），不参与能不能重启的判据', typeof fakeHostStatus.parentManaged === 'boolean');

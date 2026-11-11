@@ -241,6 +241,31 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
+		 * 把一行滚到滚动容器**垂直正中**时容器该取的 `scrollTop`（纯函数，探针直接测）。
+		 *
+		 * 为什么不用 `scrollIntoView({block:'nearest'})`：`nearest` 只在行不可见时才动，
+		 * 而且动到「刚好露出来」的边缘 —— 行在视口上方之外就贴顶边、下方之外就贴底边，
+		 * 用户点完永远看到树的最上/最下（2026-11-12 报「目前是最底部/最顶部」）。
+		 * `block:'center'` 能居中，但它会**同时滚所有祖先滚动容器**（连整个页面都可能被带着跳），
+		 * 所以主路是自己算：只调最近那个可滚动祖先的 `scrollTop`。
+		 *
+		 * @param rowTop - 行相对视口的 top（`getBoundingClientRect().top`）。
+		 * @param rowHeight - 行高。
+		 * @param boxTop - 滚动容器相对视口的 top。
+		 * @param boxHeight - 容器可视高（`clientHeight`）。
+		 * @param scrollTop - 容器当前 `scrollTop`。
+		 * @param scrollHeight - 容器内容总高。
+		 * @returns 夹在 `[0, scrollHeight - boxHeight]` 之间的目标 `scrollTop`（内容不足一屏时为 0）。
+		 */
+		function treeCenterScrollTop(rowTop, rowHeight, boxTop, boxHeight, scrollTop, scrollHeight) {
+			const max = Math.max(0, scrollHeight - boxHeight);
+			const delta = (rowTop - boxTop) - (boxHeight - rowHeight) / 2;
+			const target = scrollTop + delta;
+			if (!Number.isFinite(target)) return scrollTop;
+			return Math.max(0, Math.min(max, target));
+		}
+
+		/**
 		 * 给一棵分组树（`children` 是直接嵌套子组），返回「这一轮该点哪个折叠子组」：
 		 * 最左边第一个折叠的（深度优先），命中当前分组后下一轮直接看到会话行。
 		 * 返回 null 表示这一层没有可点的目标。纯函数（探针直接测）。
@@ -2492,7 +2517,8 @@ window.__ModuleLoader__.load({
 		 * 点一轮、等 React 重渲染挂出下一层、再点，直到没有折叠行（`TREE_ROUNDS_MAX` 上限
 		 * 防抖动树空转）。
 		 *
-		 * 定位当前会话：当前会话行标着 `aria-selected="true"`。可见就直接 `scrollIntoView`
+		 * 定位当前会话：当前会话行标着 `aria-selected="true"`。可见就直接滚到树容器的
+		 * **垂直正中**（`centerInBox`，不是「刚好露出来」——那会贴顶/贴底）
 		 * + 闪烁描边；被折叠遮住时，折叠的祖先分组图标带 `_folderActive` 标记（官方
 		 * `containsCurrentDescendant`），逐轮点开再重查。⚠️ 当前会话**自己所在的分组**
 		 * 折叠时**没有标记**（官方只标祖先链），所以走兜底：点开「最深 folderActive 行」下
@@ -2554,9 +2580,50 @@ window.__ModuleLoader__.load({
 				row.className = parts.join(' ');
 			};
 
-			/** 命中：滚到可见 + 闪一下（动画 ~1.4s，定时器双保险撤 class）。 */
+			/**
+			 * 找到行所在的那个**可滚动祖先**（官方树是 `_list` 带 `overflow-y:auto`）。
+			 * 为什么不用 `scrollIntoView`：它会连外层滚动容器（甚至整个页面）一起滚，
+			 * 而这里只想动树这一列。找不到可滚动祖先（内容不足一屏 / 假 DOM）返回 null。
+			 */
+			const scrollBoxOf = (row) => {
+				let cursor = row.parentElement;
+				while (cursor !== null && cursor !== document.body) {
+					const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(cursor) : null;
+					const overflowY = style === null ? '' : style.overflowY;
+					const scrollable = (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay')
+						&& (cursor.scrollHeight ?? 0) > (cursor.clientHeight ?? 0) + 1;
+					if (scrollable) return cursor;
+					cursor = cursor.parentElement;
+				}
+				return null;
+			};
+
+			/**
+			 * 把行滚到树滚动容器的**垂直正中**（不是「刚好可见」）。
+			 *
+			 * 主路：自己量 rect、只改树容器 `scrollTop`（见纯函数 `treeCenterScrollTop`）。
+			 * 退路：拿不到几何信息（`getBoundingClientRect` 缺、container 找不到）时退回
+			 * `scrollIntoView({ block: 'center' })` —— 它至少能居中，代价是可能连外层一起滚；
+			 * 两者都没有就什么都不做，别抛错。
+			 */
+			const centerInBox = (row) => {
+				const box = scrollBoxOf(row);
+				if (box !== null && typeof row.getBoundingClientRect === 'function' && typeof box.getBoundingClientRect === 'function') {
+					const rowRect = row.getBoundingClientRect();
+					const boxRect = box.getBoundingClientRect();
+					box.scrollTop = treeCenterScrollTop(
+						rowRect.top, rowRect.height, boxRect.top, box.clientHeight, box.scrollTop, box.scrollHeight
+					);
+					return;
+				}
+				if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'center', inline: 'nearest' });
+			};
+
+			/** 命中：滚到**树容器的垂直正中** + 闪一下（动画 ~1.4s，定时器双保险撤 class）。
+			 *  ⚠️ 别退回 `block:'nearest'`：那只把行「刚好露出来」，用户在树顶/树底时才点完就贴边
+			 *  （2026-11-12 报「目前是最底部/最顶部」）。 */
 			const flashRow = (row) => {
-				if (typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+				centerInBox(row);
 				setFlash(row, true);
 				if (flashTimer !== null) window.clearTimeout(flashTimer);
 				flashTimer = window.setTimeout(() => {
@@ -2899,6 +2966,7 @@ window.__ModuleLoader__.load({
 				treeCollapsedMarkedAncestor,
 				treeDeepestMarkedExpanded,
 				treeDescendantClick,
+				treeCenterScrollTop,
 				TREE_TOOLBAR_CLASS,
 				TREE_BTN_CLASS,
 				TREE_FLASH_CLASS

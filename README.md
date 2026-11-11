@@ -41,7 +41,7 @@
 | 最后启动时间 | 同页状态行 | `最后启动 <时刻>（已运行 …）`，与 `bootId` 一起用来确认「重启完成了」 |
 | dsh 版本 / 更新提示 | 同页 → **Host** → DSH 版本 | 打开页面起 5 分钟轮询 npm dist-tags（Host 侧缓存 6h）；**可**选 `auto` / `latest` / `next` / `alpha` 等通道，按所选通道判断有没有新版，有就提示并**在 logo 处显示向上箭头** |
 | 机器名字 | 同页 → **UI** → 机器名字 | 存 Host；保存后**直接顶替左上角品牌区**（官方 logo 让位），清空则官方 logo 回来；**同时顶掉浏览器 tab 标题的产品名**：`会话 — DeepSeek Harness` → `会话 — 机器名` |
-| 工作区树快捷按钮 | 左侧栏工作区会话树**分区头**（搜索框那一行右侧） | 两个小按钮（DOM 注入，不动官方树）：**收起/展开二合一**（有分组展开着就「收起全部分组」，全折就「展开全部分组」）+ **定位当前会话**（滚动到当前会话并闪烁高亮；被折叠的祖先会先逐层展开）。rail 模式 / 扁平分组 / 搜索结果态下没有这个分区头，按钮**不出现** |
+| 工作区树快捷按钮 | 左侧栏工作区会话树**分区头**（搜索框那一行右侧） | 两个小按钮（DOM 注入，不动官方树）：**收起/展开二合一**（有分组展开着就「收起全部分组」，全折就「展开全部分组」）+ **定位当前会话**（把当前会话滚到**树滚动的正中**（不是贴顶/贴底）并闪烁高亮；被折叠的祖先会先逐层展开）。rail 模式 / 扁平分组 / 搜索结果态下没有这个分区头，按钮**不出现** |
 | 模型信息（那一行） | 输入框下方「性能与用量」行的**右侧并列一格**（开关在 **UI** 分区） | 只读显示 `供应商 · 模型 · 思考档位`（悬停给出内部 id 与数据来源）；**官方那两条 pill 原样保留**，可在「高级设置」里关掉 |
 | 模型侧工具 | 同页 → **Agent** → **开放给 agent** | `dsh_restart_when_idle` / `dsh_restart_status` / `dsh_restart_cancel`（**没有**立即重启工具）。这个勾选框控制模型能不能看到它们：关掉即时注销、打开即时注册，**不用重启 dsh**；开关存在 Host 的状态文件里 |
 
@@ -190,7 +190,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch：只 `insert` 一行 `id: setting-pro` |
 | [package.json](package.json) | manifest：`dsh.bundle.patch` 指向 patch；`dsh.client` 声明 `platform/immediately/inject` |
-| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**455 项**，不出网、不写真实状态文件 |
+| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**466 项**，不出网、不写真实状态文件 |
 | [README.md](README.md) / [IMPLEMENTATION.md](IMPLEMENTATION.md) / [AGENTS.md](AGENTS.md) | 怎么用 / 为什么 / 给 agent 的约束 |
 
 **Host 半边注入的服务**（`index.js`）：`webServer`（挂路由）、`connection`（信任围栏）、
@@ -295,7 +295,7 @@ curl -s -X POST -H 'content-type: application/json' \
 ### 命令行能覆盖的部分
 
 ```bash
-# 0) 静态回归探针：455 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
+# 0) 静态回归探针：466 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
 #    机器名与开关的清洗存取（假 fs，不碰 ~/.dsh）/ 组件渲染 / 品牌区顶替与 DOM 兜底 /
 #    浏览器 tab 标题顶替 / 设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
 #    空基准不判更新）/ 模型格（三段拼法、id 退路、开关落盘、挂不上时不冒异常）/
@@ -363,7 +363,8 @@ Agent 分区一条：
       **按钮里要有图形**（一枚双向小箭头 / 一枚准星），不是两个空的透明方块 —— 只有可点区域、没有线条，
       是手写 SVG 落进 HTML 命名空间的典型症状（2026-11-11 修过，见硬性约束 30）；
 - [ ] 点「收起全部分组」→ 所有分组折起来；再点（此时文案变「展开全部分组」）→ 逐层展开，嵌套分组能全部展开（逐轮机制）；
-- [ ] 点「定位当前会话」→ 当前会话行滚动到可见并闪烁高亮一下；当前会话被折叠的祖先遮住时，祖先会先被逐层点开；
+- [ ] 点「定位当前会话」→ 当前会话行滚到**树的垂直正中**（不是顶端也不是底端）并闪烁高亮一下；
+      当前会话被折叠的祖先遮住时，祖先会先被逐层点开；树内容不足一屏时不动（无处可滚）；
 - [ ] rail 模式 / 扁平分组 / 搜索结果态下分区头没有锚点 → 按钮**不出现**（静默，不报错）；搜索输入展开时按钮跟着藏起来。
 
 那一行的模型格四条：
@@ -442,10 +443,10 @@ DSH 版本四条：
 | 文件 | 作用 |
 | --- | --- |
 | [index.js](index.js) | Host 半边（1514 行） |
-| [client.js](client.js) | 浏览器半边（2875 行） |
-| [probe.mjs](probe.mjs) | 静态回归探针（455 项） |
+| [client.js](client.js) | 浏览器半边（2976 行） |
+| [probe.mjs](probe.mjs) | 静态回归探针（466 项） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 为什么这么实现 |
-| [AGENTS.md](AGENTS.md) | 给 agent 的约束（30 条硬性约束、改动连带项） |
+| [AGENTS.md](AGENTS.md) | 给 agent 的约束（31 条硬性约束、改动连带项） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（逐条原始记录，含当时写错的数字与被推翻的结论） |
 | [.agents/index.json](.agents/index.json) | 仓库扫描索引（模块、覆盖率、缺口、下一步） |
 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | bundle patch 与 manifest |

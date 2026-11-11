@@ -448,8 +448,24 @@ rail 模式 / 扁平分组 / 搜索结果态**没有**这个分区头 → 锚点
 
 **为什么定位要按 `session:` 前缀查整棵子树**：`collectRows` 只收集 `workspace:` 分组行，
 会话行不在里面 —— 实现时第一版就栽在这（定位永远静默、什么都没发生）。
-命中 `aria-selected="true"` 的会话行后：`scrollIntoView({block:'nearest'})` + 挂
-`.dspro_treeFlash` class 闪烁（`TREE_FLASH_MS=1400ms`，定时器双保险撤 class，不往 DOM 塞永久结构）。
+命中 `aria-selected="true"` 的会话行后，要把它滚到**树滚动容器的垂直正中**，而不是「刚好露出来」。
+
+**为什么不能用 `scrollIntoView({block:'nearest'})`**（2026-11-12 用户报「定位到树的中间位置，
+目前是最底部/最顶部」）：`nearest` 的语义是「能看见就不动、看不见就贴到最近的那条边」——
+所以行在视口上方之外时贴顶边、下方之外时贴底边。用户从树顶往下点，当前会话永远贴顶端；
+从树底往上点，永远贴底端。「定位」在人的预期里是**这一行出现在正中**，贴边等于没定位。
+
+**主路是量几何、只改树容器的 `scrollTop`**：`centerInBox` 先向上找最近那个**可滚动祖先**
+（官方树是 `_list`：宽 2.5k 视口实测 `overflow-y:auto`、`scrollHeight 2502 / clientHeight 557`），
+取两边的 `getBoundingClientRect()`，把纯函数
+`treeCenterScrollTop(rowTop, rowHeight, boxTop, boxHeight, scrollTop, scrollHeight)`
+的结果（= 当前 `scrollTop` + 「行中心 → 容器中心」的偏移，夹在 `[0, scrollHeight - boxHeight]`）
+写进 `box.scrollTop`。**为什么不直接用 `block:'center'`**：它会滚**所有**祖先滚动容器
+（整个页面也可能跟着跳一下），而这个按钮只该动左侧树这一列。所以 `block:'center'`
+只在「拿不到几何信息 / 找不到可滚动祖先」时当兜底（假 DOM、老浏览器），
+两者都没有就什么都不做 —— 不抛错。
+命中后仍挂 `.dspro_treeFlash` class 闪烁（`TREE_FLASH_MS=1400ms`，定时器双保险撤 class，
+不往 DOM 塞永久结构）；内容不足一屏时 `scrollTop` 落 0（无处可滚，不该把树滚出个空白）。
 当前会话被**折叠祖先**遮住时，先逐轮点开带 `_folderActive` 的祖先（每轮重新收集，token 作废旧轮次）。
 找不到当前会话行且树为空则静默。
 
@@ -462,8 +478,8 @@ observer/interval，探针得能主动踹一脚）；`dispose()` 撤按钮组、
 | 文件 | 作用 |
 | --- | --- |
 | [README.md](README.md) | 怎么用：装、用、协议、排错、验证、边界 |
-| [AGENTS.md](AGENTS.md) | 给 agent 的约束与改动连带项（30 条硬性约束，`awk '/^## 硬性约束/,/^## AI/' AGENTS.md \| grep -c '^[0-9]\+\. \*\*'`） |
+| [AGENTS.md](AGENTS.md) | 给 agent 的约束与改动连带项（31 条硬性约束，`awk '/^## 硬性约束/,/^## AI/' AGENTS.md \| grep -c '^[0-9]\+\. \*\*'`） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（原始记录照搬；新增条目写这里，不往 AGENTS 那节堆） |
 | [index.js](index.js) | Host 半边：7 条路由 + 3 个工具（带网关注册/注销）+ 重启引擎 + 版本检查 + 状态文件存取 |
-| [client.js](client.js) | 浏览器半边：CSS 覆盖、设置页（三分区）、品牌区顶替、DOM 兜底、排程徽标、那一行的模型格、更新通道与 logo 箭头、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入） |
-| [probe.mjs](probe.mjs) | 静态回归探针（455 项，不出网、不写真实状态文件） |
+| [client.js](client.js) | 浏览器半边：CSS 覆盖、设置页（三分区）、品牌区顶替、DOM 兜底、排程徽标、那一行的模型格、更新通道与 logo 箭头、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入，定位滚到树容器正中） |
+| [probe.mjs](probe.mjs) | 静态回归探针（466 项，不出网、不写真实状态文件） |

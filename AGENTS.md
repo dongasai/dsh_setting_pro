@@ -39,7 +39,7 @@
 | Host | [index.js](index.js) | 七条 HTTP 路由（status/restart/schedule/cancel/version/machine/agent-tools）+ 三个模型工具（带**网关注册/注销**） + 重启引擎：用 **cgroup 叶子**判定宿主与单元名、空闲闸、把重启交给游离的 systemd 临时单元；状态里带 `startedAt`/`uptimeMs`/`dshVersion`/`machineName`/`runningSessions`（标题按 sessionId 缓存 30s，因为 `sessionTitle.get` 每次折全量事件）；版本检查查 npm dist-tags（缓存 6h）；机器名字与「开放给 agent」开关落 `$DSH_HOME/setting-pro.json`（一个文件两个键，共用同一套合并写） |
 | 浏览器 | [client.js](client.js) | 注入覆盖面板几何的 CSS、注册 `settings.section` 页（**三个分区 UI / Host / Agent**：尺寸三行 + 机器名字行 + 那一行开关｜Host 运维三行〔重启 / 空闲后重启 / 取消〕+ DSH 版本块｜开放给 agent）、轮询 Host 状态（设置页那两块共用一份 2s 轮询；`apply()` 里另起一份 **5s** 轮询给 logo 的排程徽标用）、`apply()` 里起一份版本轮询（5 分钟，设置页与 logo 箭头共用）、忙时二次确认、重连后按 `bootId` 判断「重启完成」。界面挂载各用一种官方机制，**判据都在硬性约束里，这里不重述**：品牌区顶替〔约束 18，失败退 DOM 兜底 19〕、tab title 顶替〔约束 29〕、那一行的模型格走 **list 槽并列**〔约束 22，数据源与时序 23〕 |
 | 装配 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | patch 插入条目 `id: setting-pro`；`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 `platform` / `immediately` / `inject` |
-| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ **tab title 顶替**（假 `document.title`：官方重写后重贴、清空恢复、卸载恢复）+ **工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位当前会话可见/被遮、闪烁撤除、扁平/搜索态静默、卸载）+ 产物形状，共 455 项；**不会真的重启、不出网、不写真实状态文件** |
+| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ **tab title 顶替**（假 `document.title`：官方重写后重贴、清空恢复、卸载恢复）+ **工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位当前会话**滚到容器正中**（几何版 + 兜底版）、可见/被遮、闪烁撤除、扁平/搜索态静默、卸载）+ 产物形状，共 466 项；**不会真的重启、不出网、不写真实状态文件** |
 
 浏览器半边仍由 `@deepseek-ai/dsh-client-modules` 扫描 Host loader 条目、挑出声明了 `dsh.client` 的包后送进浏览器 ——
 `index.js` 里 `export const inject` / `apply` 的**存在本身**就是那条 loader 条目。
@@ -108,8 +108,8 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 | 文件 | 角色 | 关键锚点 |
 | --- | --- | --- |
 | [index.js](index.js) | Host 半边 | `parseServiceUnit` / `resolveUnit` / `describeHost`（**能不能重启的判据**）/ `detectSupervisor`（仅展示用）/ `restartUnitArgv` / `createIdleWatch` / `formatDuration` / `parseVersion` / `compareVersions` / `resolveDshVersion` / `summariseVersions` / `createVersionChecker` / `stateFilePath` / `sanitizeMachineName` / `createMachineStore` / **`describeRunningSession`**（纯函数，探针直接测）、`runningSessions()`（`basename(header.cwd)` + 可选 `sessionTitle` + `TITLE_TTL_MS` 缓存）、`createRestartControl`（可注入 `machine` store，探针用假 fs）、`registerRoutes`、**`createToolGate`（网关注册/注销 + 实时视图）**、**`describeAgentTools`**（纯函数）、`registerTools`（改收 `register` 回调）、`inject`、`apply` |
-| [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **排程徽标** + 更新箭头）、`fetchStatus`**、**`startStatusSource`（apply 里的 5s `/status` 轮询，给排程徽标用）、`ARM_CLASS`**、**`startTabTitleSource`（浏览器 tab title 顶替产品名：机器名 store 订阅 + 2s 轮询 + title 元素 MutationObserver）**、**`versionStore`/`startVersionSource`/`updateAvailable`**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、**`startTreeTools`（工作区树快捷按钮：收起/展开二合一 + 定位当前会话，DOM 注入）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
-| [probe.mjs](probe.mjs) | 静态回归探针 | **455 项 / 18 类**，写在 16 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 16）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛）、**tab title 顶替**（假 `document.title`：顶掉产品名、官方重写后重贴、清空恢复、卸载恢复）、**工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位可见/被遮、闪烁撤除、扁平/搜索态静默、卸载） |
+| [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **排程徽标** + 更新箭头）、`fetchStatus`**、**`startStatusSource`（apply 里的 5s `/status` 轮询，给排程徽标用）、`ARM_CLASS`**、**`startTabTitleSource`（浏览器 tab title 顶替产品名：机器名 store 订阅 + 2s 轮询 + title 元素 MutationObserver）**、**`versionStore`/`startVersionSource`/`updateAvailable`**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、**`startTreeTools`（工作区树快捷按钮：收起/展开二合一 + 定位当前会话，DOM 注入；`centerInBox`/`treeCenterScrollTop` 负责「滚到树容器垂直正中」）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
+| [probe.mjs](probe.mjs) | 静态回归探针 | **466 项 / 18 类**，写在 16 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 16）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛）、**tab title 顶替**（假 `document.title`：顶掉产品名、官方重写后重贴、清空恢复、卸载恢复）、**工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位可见/被遮/**滚到垂直正中**、闪烁撤除、扁平/搜索态静默、卸载） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 设计取舍（正文十一节，`grep -c '^## ' IMPLEMENTATION.md` → 12 含末尾「相关文件」） | 为什么用两个属性选择器覆盖几何、为什么不自己拉起进程、npx 判据坑、为什么看所有 dist-tag、为什么当前版本要先 realpath、为什么机器名用槽位 priority、那一行为什么并列而不顶替官方选择器、工具开关为什么能即时生效、一次「点重启」的完整路径、设置页为什么按读者分三栏、通道为什么在 Host 算而缓存只存 raw、logo 箭头为什么把轮询提到 apply、工作区树快捷按钮为什么 DOM 注入 / 收起展开为什么二合一 / 展开为什么逐轮（写在第 11 节的 `### 6.`） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch | `insert: [{id: setting-pro, name: '@dongasai/dsh-setting-pro'}]` |
 | [package.json](package.json) | manifest | `dsh.bundle.patch`、`dsh.client.{platform,immediately,inject}` |
@@ -154,7 +154,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 ## 测试策略
 
 **没有前端测试环境，也没有真的重启可以在仓库里跑通**：能自动验的只有宿主侧纯逻辑与契约，
-那正是 `probe.mjs` 覆盖的 **18 类**（455 项，含「探针自己与环境隔离」这一条），分布在 16 个 `#region` 区块里
+那正是 `probe.mjs` 覆盖的 **18 类**（466 项，含「探针自己与环境隔离」这一条），分布在 16 个 `#region` 区块里
 （`grep -c '^// #region' probe.mjs` → 16，其中第 8 块之后紧跟一块 `8c`、再一块 `8b`）。**类号与区块号不是一一对应**，
 照实际位置说：第 13 类（左上角显示）、第 16 类（tab title）与第 18 类（工作区树快捷按钮）都写在第 8 块内部；
 第 17 类（文档自洽）与第 14 类同在区块 13，而第 14 类的**客户端**断言反而写在区块 14 里面。
@@ -241,8 +241,9 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
     全折 → 文案「展开全部分组」。展开走**逐轮机制**：点一轮 → 等 React 重渲染挂出下一层 → 再点，
     `TREE_ROUND_MS=60ms` 间隔、`TREE_ROUNDS_MAX=24` 上限，防病态深树死循环；
     ③ 定位当前会话：`querySelectorAll('[data-row-key^="session:"]')` 里找 `aria-selected="true"` 的行
-    → 命中则 `scrollIntoView({block:'nearest'})` + 挂 `.dspro_treeFlash` class 闪烁（`TREE_FLASH_MS=1400ms`，
-    定时器双保险撤 class）；被折叠祖先遮住时先逐轮点开折叠的 `_folderActive` 祖先（每轮重新收集，
+    → 命中则滚到**树容器的垂直正中**（`centerInBox` + 纯函数 `treeCenterScrollTop`，见约束 31；
+    不是 `scrollIntoView({block:'nearest'})` —— 那只会把行贴到顶边或底边） + 挂 `.dspro_treeFlash` class
+    闪烁（`TREE_FLASH_MS=1400ms`，定时器双保险撤 class）；被折叠祖先遮住时先逐轮点开折叠的 `_folderActive` 祖先（每轮重新收集，
     token 作废旧轮次）；找不到当前会话行且树为空则静默；
     ④ 常驻 30s `sync` 轮询 + `MutationObserver` 对齐 + 手动 `treeState.sync` 句柄（假 DOM 不跑
     observer/interval，探针主动踹）；`dispose()` 撤按钮组、observer、定时器。
@@ -414,14 +415,30 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
     ⚠️ 源码断言不要拿「整段 clientSource」做否定匹配：注释里写着 `createElement('svg')` 是在解释
     这个坑，会把自己打成失败；按**代码行**筛（跳过 `//` 与 `*` 开头的行）。
 
+31. **「定位当前会话」要滚到树容器的垂直正中，不许用 `scrollIntoView({block:'nearest'})`**。
+    2026-11-12 用户报：「定位当前会话，定位到树的中间位置，目前是最底部/最顶部」。
+    根因就是 `nearest` 的语义 —— 行已在视口内它**不动**，在视口外它只把行**贴到最近的那条边**：
+    从树顶往下点，当前会话贴在顶端；从树底往上点，贴在底端。用户要的是「点完这一行在树正中」。
+    正确做法（`centerInBox`）：自己找**最近的可滚动祖先**（官方树是 `_list`，`overflow-y:auto`，
+    宽 2.5k 视口实测 `scrollHeight 2502 / clientHeight 557`），量两边的
+    `getBoundingClientRect()`，把 `box.scrollTop` 设为纯函数
+    `treeCenterScrollTop(rowTop, rowHeight, boxTop, boxHeight, scrollTop, scrollHeight)`
+    的结果（= 当前 `scrollTop` + 「行中心 → 容器中心」的偏移，夹在 `[0, scrollHeight-boxHeight]`）。
+    **别用 `scrollIntoView({block:'center'})` 当主路**：它会连带滚**所有**祖先滚动容器
+    （整个页面也可能跟着跳），只在「拿不到几何信息 / 找不到可滚动祖先」时退回去当兜底，
+    两者都没有就什么都不做。探针的假 DOM 现在实现了 `overflowY` / `scrollTop` /
+    `scrollHeight` / `clientHeight` / `getBoundingClientRect()`，假树给了 `scroll` 选项就能测
+    「滚到正中」「内容不足一屏滚不动」「夹到上下限」「已居中时重复点不偏移」这几条 ——
+    不给 `scroll` 的树只走兜底（断言 `block:'center'`，`nearest` 立刻红）。
+
 ## AI 使用指引
 
 - 改 `index.js` 之前先读本文件「硬性约束」1–8；改 `client.js` 之前先读约束 9–14，动版本检查再看 15–17，
   动机器名 / logo 标签看 18–20，动状态文件读写看 21，动那一行的模型格看 22–23，动「开放给 agent」开关看 24，
   动版本判定看 25，改 `status()` 字段看 26，**动 `probe.mjs` 看 27**，**把任何显示改成 React 槽位组件看 28**，
-  **动浏览器 tab title 看 29**，**手写 DOM 图标（svg/path）看 30**。
+  **动浏览器 tab title 看 29**，**手写 DOM 图标（svg/path）看 30**，**动「定位当前会话」的滚动看 31**。
 - **新增硬性约束要同时改三处**：本文件那条的编号、上面这条「改哪一半看哪几条」的编号区间、README 与 IMPLEMENTATION「相关文件」表里「N 条硬性约束」的计数（2026-10-18 加约束 28 时就漏了后两处）。
-- 改完**必须**跑 `node probe.mjs`（455 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
+- 改完**必须**跑 `node probe.mjs`（466 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
   **不证明重启真的能成功、也不真的查 registry / 不真的写状态文件**（分别用假 ctx、假 fetch、假 fs）。
 - 本会话的 bash 在 bwrap 沙箱里：`systemctl --user` 连不上 user bus（`Failed to connect to bus`），
   `/proc/<宿主 pid>` 也看不到。所以**不要在沙箱里试着重启 dsh** —— 这也是本插件必须把重启放在
@@ -486,7 +503,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   `aria-expanded="true"` → 「收起全部分组」（点所有展开行，走官方 `onToggle`），
   全折 → 「展开全部分组」，展开走逐轮机制（60ms 间隔、24 轮上限，防病态深树）；
   定位当前会话：按 `session:` 前缀查整棵子树里 `aria-selected="true"` 的行 →
-  `scrollIntoView` + `.dspro_treeFlash` 闪烁 1400ms，被折叠祖先遮住时先逐轮点开
+  滚到树容器垂直正中 + `.dspro_treeFlash` 闪烁 1400ms，被折叠祖先遮住时先逐轮点开
   （token 作废旧轮次）。常驻 30s `sync` 轮询 + MutationObserver + `treeState.sync` 句柄，
   `dispose()` 收干净。文案三键进 DICT zh/en。⚠️ 实现坑已记：① 图标 `path` 不能只按
   `svg`/`button` 匹配；② 会话行不在 `collectRows`（`workspace:` 专属）里。

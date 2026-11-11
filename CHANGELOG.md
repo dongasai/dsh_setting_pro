@@ -13,11 +13,35 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 455）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 已知的两处漂移：① 探针项数（现 466）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
 > 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
 > （2026-10-18 用户指定，探针已把这两个值钉住）。
 
 ## 变更记录 (Changelog)
+
+- `2026-11-12T02:20:00+0800` · **修复（工作区树）：定位当前会话改成滚到树的垂直正中**
+  （用户报：「定位当前会话，定位到树的中间位置，目前是最底部/最顶部」）。
+  现场实测（`dsh_debug_web` 直连页面，视口 2519×1279）：官方树滚动容器是 `_list`
+  （`overflow-y:auto`、`scrollHeight 2502 / clientHeight 557`），当前会话行 `top=610`、
+  容器 `top=466` —— 行贴在容器**顶部**。根因：旧实现只 `scrollIntoView({block:'nearest'})`，
+  而 `nearest` 的语义是「能看见就不动、看不见就贴到最近那条边」，所以从任何一端看过去，
+  定位完这一行永远贴在顶边或底边，永远不在中间。
+  修复：新增 `centerInBox(row)` + 纯函数 `treeCenterScrollTop(rowTop, rowHeight, boxTop, boxHeight,
+  scrollTop, scrollHeight)` —— 向上找最近的可滚动祖先（官方 `_list`），量两边
+  `getBoundingClientRect()`，只改**这个容器**的 `scrollTop`（目标 = 当前值 + 「行中心 → 容器中心」
+  的偏移，夹在 `[0, scrollHeight - boxHeight]`）；内容不足一屏落 0（无处可滚，不把树滚出空白）；
+  `scrollIntoView({block:'center'})` 只留作「拿不到几何信息 / 找不到可滚动祖先」的兜底
+  （它会计滚所有祖先滚动容器，整个页面也可能跟着跳，所以不当主路）。
+  实测新算法：`box.scrollTop 0 → 93.5` 后行中心 `278.5` = 容器中心 `278.5`（正中）。
+  探针：假 DOM 补 `getComputedStyle` / `getBoundingClientRect` / `overflowY` / `scrollTop` /
+  `scrollHeight` / `clientHeight` / 裸属性选择器 `[data-row-key]`，假树新增 `scroll` 选项
+  （给 `_list` 挂真滚动几何、每行位置按当前 `scrollTop` 现算）；新增 8 项断言 ——
+  纯函数四条（居中 / 不足一屏 / 夹上限 / 夹 0）、「滚到正中」、「居中靠改容器而不是连带滚外层」、
+  「已居中时重复点不偏移」、兜底路径必须是 `block:'center'`（`nearest` 立刻红）。
+  完成基线：**466 项全绿**。另修一条与机器状态耦合的旧断言 `runtime: unit 形状正确`：
+  兜底单元名是 `dsh` 而非 `.service`，旧写法在沙箱里（`cgroup 叶子是 scope`）必红 ——
+  改成同时接受 `.service` 与兜底名（兜底名从 `resolveUnit` 现取，不写死）。
+  只改 `client.js` 与 `probe.mjs` → **刷新页面**即生效。
 
 - `2026-11-11T12:15:00+0800` · **发布（0.13.1）：工作区树图标命名空间修复进版**。
   `package.json` 0.13.0 → **0.13.1**，新 tag `0.13.1`；README 版本行 / git 源安装示例 / 「当前 tag」行、
