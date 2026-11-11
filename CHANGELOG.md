@@ -13,11 +13,33 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 447）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 已知的两处漂移：① 探针项数（现 455）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
 > 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
 > （2026-10-18 用户指定，探针已把这两个值钉住）。
 
 ## 变更记录 (Changelog)
+
+- `2026-11-11T12:10:00+0800` · **修复（工作区树）：收起/展开按钮「看不见」——手写 SVG 落进了 HTML 命名空间**。
+  用户报「我无法看到展开收起按钮」，并在截图里用红框圈出分区头右侧那片空白（正是按钮该在的位置）。
+  现场实测（`dsh_debug_web` 直连页面）：按钮**确实存在**——`28×28`、`aria-label` 正常、点击可用、
+  `data-hidden="false"`、`display:flex`，都在 `sectionHeader` 末尾；但按钮里的图标**一点线都没画**：
+  `svg.namespaceURI === 'http://www.w3.org/1999/xhtml'`（HTML 命名空间，浏览器不把其内部当 SVG 渲染），
+  内部 `path` 的 `getBoundingClientRect()` 是 `0×0`、`svg.getBBox` 是 `undefined`；
+  而同样内容用 `createElementNS` 造出来、临时挂上再量，`getBBox()` 返回 `{x:4,y:5.5,w:8,h:8.1}` —— 能正常描边。
+  所以症状是「按钮框在、背景透明、图标全空」＝**看起来就是一片空白**，不可见但可点。
+  根因：`makeIcon`（树按钮）与更新箭头那段都用 `document.createElement('svg')` / `createElement('path')`，
+  零依赖手写 DOM 只有 `createElementNS(SVG_NS, …)` 才是 SVG 元素。
+  修复：① 新增 `createSvg(tagName)`（内部 `document.createElementNS(SVG_NS, tag)`，`typeof` 兜底退回
+  `createElement` 不抛错），两处图标全部改走它；② 补上 `.<toolbar>[data-hidden="true"]{display:none}` ——
+  旧版只打 `data-hidden` 标记、**没有任何对应 CSS 规则**，搜索展开时其实没生效；
+  ③ 去掉工具栏多余的 `margin-right`（`sectionHeader` 自带 `gap:4px`，两者叠加会多出一倍间距）。
+  探针：假 DOM 补 `createElementNS` 并记录 `namespaceURI`（以前**没有**这个方法，代码自然不会崩，
+  「图标落进 HTML 命名空间」这件事探针根本看不见）；新增真节点断言（`svg`/`path` 命名空间、
+  每按钮都有图标）、`data-hidden` CSS 规则存在、`createSvg` 为唯一造图标入口；变异测试已验：
+  把 `createSvg` 退回 `createElement` → 2 项红；删掉那条 CSS → 1 项红。
+  探针 447 → **455 项**。另修一条**本来就与环境耦合的旧断言**：`runtime: 沙箱里判为不支持`
+  在作者沙箱里绿、在真实宿主（`dsh.service`）里红 —— 改成只钉与环境无关的形状（`supported` 是布尔、
+  与 `reason` 自洽、单元名形状、`unitSource` 三档）。只改 `client.js` 与 `probe.mjs` → **刷新页面**即生效。
 
 - `2026-11-03T01:50:00+0800` · **功能：工作区树一键收起/展开 + 一键定位当前会话（0.13.0）**。
   用户连提两条：先「给工作区 tree 增加一键收起/展开按钮」，再「增加一键定位当前会话按钮」。

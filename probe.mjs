@@ -606,10 +606,21 @@ const fakeReact = {
  */
 function createFakeDom() {
 	let sequence = 0;
-	const makeElement = (tagName) => {
+	/**
+	 * 造一个元素。`namespace` 照真实 DOM 的区分：
+	 * - 省略（走 `createElement`）＝ HTML 命名空间；
+	 * - 传 SVG 命名空间（走 `createElementNS`）＝ SVG 元素。
+	 * 假 DOM 不渲染，但**记下命名空间**：2026-11-11 那个「按钮在、图标全空」的 bug 正是
+	 * 用 `createElement('svg')` 造出 HTML 元素 —— 探针以前不看这一点，所以全绿而界面空白。
+	 * @param tagName - 标签名。
+	 * @param namespace - 命名空间；省略 = HTML。
+	 */
+	const makeElement = (tagName, namespace = null) => {
 		const element = {
 			id: ++sequence,
 			tagName: String(tagName).toUpperCase(),
+			// 真浏览器的 `namespaceURI`：HTML 元素是 XHTML，SVG 元素是 SVG 命名空间。
+			namespaceURI: namespace === null ? 'http://www.w3.org/1999/xhtml' : namespace,
 			attributes: new Map(),
 			children: [],
 			parent: null,
@@ -728,6 +739,8 @@ function createFakeDom() {
 		// tab title 的修饰只读写 `document.title`，假 DOM 给它一个字符串就够。
 		title: 'DeepSeek Harness',
 		createElement: (tagName) => makeElement(tagName),
+		// 真 DOM 有这个方法；SVG 图标必须经它才能拿到正确命名空间（约束 30）。
+		createElementNS: (namespace, tagName) => makeElement(tagName, namespace),
 		querySelector: (selector) => document.body.querySelector(selector),
 		querySelectorAll: (selector) => document.body.querySelectorAll(selector),
 		addEventListener() {},
@@ -1508,6 +1521,26 @@ check('树注入: 不用 innerHTML（约束 20）', !clientSource.includes('inne
 check('树注入: 逐轮等重渲染有上限（不无限点）', clientSource.includes('rounds > TREE_ROUNDS_MAX'));
 check('树注入: 收起/展开二合一（同一按钮两种语义）',
 	clientSource.includes("anyExpanded ? 'treeCollapseAll' : 'treeExpandAll'"));
+check('树注入: data-hidden 有真生效的 CSS（只打标不生效等于没藏）',
+	clientSource.includes("'.' + TREE_TOOLBAR_CLASS + '[data-hidden=\"true\"]{display:none}'"));
+check('树注入: 按钮图标由 makeIcon 造（唯一入口，别各写各的）', clientSource.includes('makeIcon(iconD)'));
+// ⚠️ 回归（2026-11-11 用户报「看不到收起/展开按钮」）：图标用 createElement 造出来的是
+// **HTML 命名空间**元素，浏览器不渲染 path（实测 getBoundingClientRect 是 0×0），
+// 于是按钮框在、点击也在，就是**一点图标都看不见**。所以造 svg/path 必须走 createElementNS。
+check('树注入: 图标走 SVG 命名空间（createSvg / createElementNS，约束 30）',
+	clientSource.includes('createElementNS(SVG_NS')
+	&& /const svg = createSvg\('svg'\);/u.test(clientSource)
+	&& /const path = createSvg\('path'\);/u.test(clientSource));
+// 只在**代码行**上判：注释里写着 `document.createElement('svg')` 是在解释这个坑，
+// 不该被自己的回归断言打成失败（源码断言要么剥注释、要么按行筛，别拿整段文本正则）。
+const codeLines = clientSource
+	.split('\n')
+	.filter((line) => {
+		const text = line.trim();
+		return !text.startsWith('*') && !text.startsWith('//');
+	});
+check('树注入: 不再用 createElement 造 svg / path（那会落进 HTML 命名空间）',
+	!codeLines.some((line) => /document\.createElement\('(svg|path)'\)/u.test(line)));
 // 复用 region 8 已有的 `usedKeys`：新加的三个文案键必须在两本字典里都有。
 for (const treeKey of ['treeCollapseAll', 'treeExpandAll', 'treeLocateCurrent']) {
 	check('字典: 树按钮文案键同时进 zh/en — ' + treeKey,
@@ -1553,6 +1586,18 @@ for (const disposer of clientDisposers) disposer();
 		toolbar !== null && toolbar.querySelectorAll('button').length === 2);
 	check('树注入: 按钮带 aria-label（读屏可读）',
 		toolbar !== null && toolbar.querySelectorAll('button')[0].getAttribute('aria-label') === dict.zh.treeCollapseAll);
+	// ⚠️ 回归（2026-11-11 用户报「看不到收起/展开按钮」）：图标用 `createElement('svg')` 造出来
+	// 落在 **HTML 命名空间**，浏览器不渲染它内部的 path（实测 getBoundingClientRect 是 0×0）——
+	// 按钮框在、点击也在，界面上却是一片空白。这里拿**真实造出来的节点**核对命名空间。
+	const iconSvgs = toolbar === null ? [] : toolbar.querySelectorAll('svg');
+	check('树注入: 每个按钮都有图标（不会出现空白按钮）', iconSvgs.length === 2);
+	check('树注入: 图标 svg 落在 SVG 命名空间（createElement 造的 HTML 元素不渲染）',
+		iconSvgs.every((svg) => svg.namespaceURI === 'http://www.w3.org/2000/svg'));
+	check('树注入: 图标 path 与 svg 同命名空间（两层都不能落进 HTML）',
+		iconSvgs.every((svg) => {
+			const path = svg.querySelector('path');
+			return path !== null && path.namespaceURI === 'http://www.w3.org/2000/svg';
+		}));
 
 	// 场景二：收起全部 —— 有展开行 → 点所有 aria-expanded=true 的行。
 	const before = treeDocument.querySelectorAll('[data-row-key^="workspace:"]').map((row) => row.getAttribute('aria-expanded'));
@@ -1701,7 +1746,18 @@ equal('describeHost: 叶子是用户管理器 → 拒绝重启', managerHost.sup
 check('describeHost: 管理器拒绝有明确原因', managerHost.reason.includes('用户管理器'));
 equal('describeHost: 有服务 cgroup 但缺 systemd 标记 → 不支持', describeHost({ env: {}, cgroup: () => DSH_CGROUP }).supported, false);
 
-check('runtime: 沙箱里判为不支持（叶子是 dsh-subprocess-*.scope）', fakeHostStatus.supported === false, JSON.stringify(fakeHostStatus));
+// ⚠️ 别写「本机此刻判为不支持」这类断言（约束 27 的同类纪律）：这台机器上跑探针时
+// /proc/self/cgroup 反映的是**真实宿主**（dsh.service → supported=true），而作者的沙箱里
+// 叶子是 dsh-subprocess-*.scope（supported=false）—— 同一条断言在两种环境里结论相反，
+// 「探针绿不绿」就变成了「你在哪跑它」。这里只钉**与环境无关的形状**：
+// supported 是布尔、与 reason 自洽、单元名形状正确。
+check('runtime: supported 是布尔（不猜、不返回 undefined）', typeof fakeHostStatus.supported === 'boolean');
+check('runtime: supported 与 reason 自洽（true 必带「宿主是…」的原因）',
+	fakeHostStatus.supported === false
+		|| String(fakeHostStatus.reason).startsWith('宿主是'));
+check('runtime: unit 形状正确（.service 或兜底 dsh）',
+	typeof fakeHostStatus.unit === 'string' && /^[A-Za-z0-9@._-]+\.service$/u.test(fakeHostStatus.unit));
+check('runtime: unitSource 取已知三档之一', ['cgroup', 'env', 'fallback'].includes(fakeHostStatus.unitSource));
 check('runtime: 不支持时带着原因', typeof fakeHostStatus.reason === 'string' && fakeHostStatus.reason !== '');
 check('runtime: parentManaged 只是展示字段（布尔），不参与能不能重启的判据', typeof fakeHostStatus.parentManaged === 'boolean');
 

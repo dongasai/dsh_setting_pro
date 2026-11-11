@@ -185,6 +185,29 @@ window.__ModuleLoader__.load({
 		/** 探针用：与 tabTitleState 同款的手动对齐句柄。 */
 		const treeState = { sync: null };
 
+		/** SVG 命名空间。⚠️ 造 svg 节点**必须**走 `createElementNS`，见下面的 `createSvg`。 */
+		const SVG_NS = 'http://www.w3.org/2000/svg';
+		/**
+		 * 造一个 SVG 节点（图标用）。
+		 *
+		 * ⚠️ 踩过的坑（2026-11-11 用户报「看不到收起/展开按钮」）：早先用
+		 * `document.createElement('svg')` / `createElement('path')`，造出来的是
+		 * **HTML namespace** 的元素（`namespaceURI = http://www.w3.org/1999/xhtml`），
+		 * 浏览器不会把它的内部当成 SVG 渲染 —— 实测那段 `path` 的
+		 * `getBoundingClientRect()` 是 `0×0`。于是按钮框（28×28）与点击都正常、
+		 * 背景又是透明的，界面上就是**一片空白**（图标一点都没画出来）。
+		 * 只有 `createElementNS(SVG_NS, …)` 造的元素才会真的按 SVG 描边渲染。
+		 *
+		 * 探针的假 DOM 现在**也实现了** `createElementNS`（并且会记 `namespaceURI`，
+		 * 所以「落进 HTML 命名空间」这件事探针看得见）。`typeof` 那层判断只是兜底：
+		 * 任何不认识 SVG 的宿主都退回 `createElement`，别在这里抛错把整条注入链带崩。
+		 */
+		function createSvg(tagName) {
+			return typeof document.createElementNS === 'function'
+				? document.createElementNS(SVG_NS, tagName)
+				: document.createElement(tagName);
+		}
+
 		/**
 		 * 收起/展开二合一按钮的语义：**有任一分组处于展开态就收起全部，全折起来才展开全部**。
 		 * 纯函数（探针直接测）——按钮文案与图标都跟着这个结果走，与树上实际状态同步。
@@ -530,11 +553,17 @@ window.__ModuleLoader__.load({
 			// （28×28、radius-sm、label-secondary、hover 出 interactive 面），不引官方私有类名。
 			// sectionHeader 固定高 36px、justify-content:flex-end、overflow:hidden —— 按钮挂末尾、
 			// flex:none，与官方 headerActions（宽屏 max-width:60px）排在一起。
-			'.' + TREE_TOOLBAR_CLASS + '{display:inline-flex;align-items:center;flex:none;gap:2px;margin-right:2px}',
+			// sectionHeader 自己有 `gap:4px`，这里不再补 margin-right（否则与官方 headerActions
+			// 之间会多出一倍的间距）。
+			'.' + TREE_TOOLBAR_CLASS + '{display:inline-flex;align-items:center;flex:none;gap:2px}',
 			'.' + TREE_BTN_CLASS + '{box-sizing:border-box;flex:none;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}',
 			'.' + TREE_BTN_CLASS + ':hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
 			'.' + TREE_BTN_CLASS + ':focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
 			'.' + TREE_BTN_CLASS + ' svg{flex:none;width:16px;height:16px}',
+			// 搜索展开时官方把 headerActions 收成 max-width:0，但**不知道**我们这个外部节点：
+			// 不自己藏起来就会与搜索框抢宽度（旧版还有个 `data-hidden` 属性但**没有对应规则**，
+			// 等于只打标不生效）。这里补上真正生效的那条 —— 只藏不重排，退出搜索立刻回来。
+			'.' + TREE_TOOLBAR_CLASS + '[data-hidden="true"]{display:none}',
 			// 定位命中后的闪烁高亮：一圈业务色的描边脉冲（约 1.4s，不覆盖官方的选中态背景），
 			// 动画结束自动撤 class（JS 兜底定时器双保险）。
 			'@keyframes dspro_treeFlashKf{0%{box-shadow:0 0 0 1px var(--dsw-alias-state-business-primary)}70%{box-shadow:0 0 0 4px var(--dsw-alias-state-business-primary)}100%{box-shadow:0 0 0 1px var(--dsw-alias-state-business-primary)}}',
@@ -2384,12 +2413,14 @@ window.__ModuleLoader__.load({
 						updateNode.setAttribute('aria-hidden', 'true');
 						// 先建 svg 再 append（别用 firstChild 取回：假 DOM 没有这个属性，
 						// 而真实 DOM 里靠 firstChild 取回也只是绕路）。
-						const svg = document.createElement('svg');
+						// ⚠️ 必须走 createSvg（SVG 命名空间）：用 createElement 造出来的是 HTML 元素，
+						// 浏览器不会画它的 path，logo 处就只剩一块透明空白（约束 30）。
+						const svg = createSvg('svg');
 						svg.setAttribute('viewBox', '0 0 16 16');
 						svg.setAttribute('width', '14');
 						svg.setAttribute('height', '14');
 						svg.setAttribute('fill', 'none');
-						const path = document.createElement('path');
+						const path = createSvg('path');
 						path.setAttribute('d', 'M8 13V3.5M8 3.5 3.8 7.7M8 3.5l4.2 4.2');
 						path.setAttribute('stroke', 'currentColor');
 						path.setAttribute('stroke-width', '1.6');
@@ -2550,10 +2581,12 @@ window.__ModuleLoader__.load({
 
 			/** 画一颗 16×16 描边图标（与 update 箭头同款手写 svg，不引官方私有图元）。 */
 			const makeIcon = (d) => {
-				const svg = document.createElement('svg');
+				// ⚠️ 必须是 SVG 命名空间（约束 30）：`createElement('svg')` 造的是 HTML 元素，
+				// 浏览器不渲染它内部的 path，用户看到的就是「按钮在、图标全空」。
+				const svg = createSvg('svg');
 				svg.setAttribute('viewBox', '0 0 16 16');
 				svg.setAttribute('fill', 'none');
-				const path = document.createElement('path');
+				const path = createSvg('path');
 				path.setAttribute('d', d);
 				path.setAttribute('stroke', 'currentColor');
 				path.setAttribute('stroke-width', '1.6');
