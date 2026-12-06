@@ -45,6 +45,15 @@ window.__ModuleLoader__.load({
 		const STORAGE_KEY = 'dsh.setting-pro.size';
 		/** 重启排程记号：发起重启时记下当前 bootId，重连后 bootId 变了就说明重启完成。 */
 		const PENDING_KEY = 'dsh.setting-pro.pending-restart';
+		/**
+		 * 左侧栏宽度偏好（浏览器侧）。DSH 核心布局（dsh-client-ui-layout）当前不持久化
+		 * 侧栏宽度；本插件在客户端 hook layout actions，把拖拽后的宽度记下来并在刷新后恢复。
+		 * 三个数值镜像 layout 的 SIDEBAR_MIN/SIDEBAR_MAX/SIDEBAR_DEFAULT，layout 改了这里要跟。
+		 */
+		const SIDEBAR_WIDTH_KEY = 'dsh.setting-pro.sidebarWidth';
+		const SIDEBAR_WIDTH_MIN = 264;
+		const SIDEBAR_WIDTH_MAX = 420;
+		const SIDEBAR_WIDTH_DEFAULT = 280;
 		/** Host 半边（`index.js`）注册的四条路由；与那边逐字一致。 */
 		const STATUS_URL = '/setting-pro/status';
 		const RESTART_URL = '/setting-pro/restart';
@@ -120,6 +129,12 @@ window.__ModuleLoader__.load({
 		 * 探针手动调它模拟「官方刚重写完 title」（假 window 的 setInterval 只记录不触发）。
 		 */
 		const tabTitleState = { sync: null };
+		/**
+		 * manifest 修饰的探针柄：给 Edge「安装此站点为应用/创建快捷方式」用的名字
+		 * 跟着机器名走（manifest 的 name/short_name），与 tab title 同一套语义。
+		 * `sync` 指向当前这一轮的同步函数；`href()` 返回当前 manifest link 的 href。
+		 */
+		const manifestState = { sync: null, href: () => null };
 		/** logo 上的「有更新」箭头（向上）。 */
 		const UPDATE_CLASS = 'dspro_update';
 		/**
@@ -696,6 +711,7 @@ window.__ModuleLoader__.load({
 				channelDesc: '跟哪条线比。auto = 所有通道里最高那个；选具体通道就只跟那条线比（切换只重算，不重新打 registry）。',
 				channelAuto: 'auto（所有通道取最高）',
 				channelMissingPrefix: '⚠ 这个通道在 registry 里没有发布过：',
+				channelStaleSuffix: '（记着，但这次没查到它的版本）',
 				updateHoverPrefix: 'dsh 有更新：',
 				updateHoverChannel: '通道 ',
 				modelGroupTitle: '输入框下方那一行',
@@ -816,6 +832,7 @@ window.__ModuleLoader__.load({
 				channelDesc: 'Which line to compare against. auto = the highest of all channels; a specific channel compares only against that one (switching recomputes locally, no new registry call).',
 				channelAuto: 'auto (highest of all channels)',
 				channelMissingPrefix: '⚠ That channel has no published version in the registry:',
+				channelStaleSuffix: ' (remembered, but no version found this time)',
 				updateHoverPrefix: 'dsh update available: ',
 				updateHoverChannel: 'channel ',
 				modelGroupTitle: 'Composer stats row',
@@ -871,6 +888,37 @@ window.__ModuleLoader__.load({
 			} catch (error) {
 				/* 隐私模式等写不进去：本次会话仍然生效，只是不记忆。 */
 			}
+		}
+
+		function clampSidebarWidth(value) {
+			const number = Number(value);
+			if (!Number.isFinite(number)) return null;
+			const rounded = Math.round(number);
+			if (rounded < SIDEBAR_WIDTH_MIN || rounded > SIDEBAR_WIDTH_MAX) {
+				return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, rounded));
+			}
+			return rounded;
+		}
+
+		function readSidebarWidth() {
+			try {
+				const raw = window.localStorage.getItem(SIDEBAR_WIDTH_KEY);
+				if (raw === null) return null;
+				return clampSidebarWidth(raw);
+			} catch (error) {
+				return null;
+			}
+		}
+
+		function writeSidebarWidth(width) {
+			const clamped = clampSidebarWidth(width);
+			if (clamped === null) return null;
+			try {
+				window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
+			} catch (error) {
+				/* 写不进去就只在本次会话生效。 */
+			}
+			return clamped;
 		}
 
 		/** 把尺寸写进根元素变量；面板的 CSS 立刻跟着变。 */
@@ -1488,6 +1536,27 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
+		 * 下拉框的选项表：`auto` + registry 里实际存在的每个 dist-tag，
+		 * **外加**用户记着、这一轮却没查到的那个通道。
+		 *
+		 * 为什么要补最后一个：`<select value=…>` 的值不在 options 里时，浏览器会**静默显示第一个
+		 * 选项**（这里是 auto）。于是用户选了通道 A、registry 后来查不到 A（或查询失败让 channels 空掉），
+		 * 重开设置页看到的就是「auto」—— 看起来完全像「改了没保存」（2026-12-05 用户报的就是这个形态）。
+		 * 用户的选择必须**始终可见**，哪怕它这次没有版本号。
+		 * @param info - 版本载荷（可能为 null：还没查回来的那一下）。
+		 * @param channel - 用户当前记住的通道。
+		 * @returns `{ values, stale }`；`stale` 为真时那个通道不在 Host 的通道表里。
+		 */
+		function channelOptions(info, channel) {
+			const listed = Array.isArray(info?.channels) ? info.channels.map((tag) => String(tag)) : [];
+			const known = channel === CHANNEL_DEFAULT || listed.includes(channel);
+			const values = [CHANNEL_DEFAULT, ...listed.filter((tag) => tag !== CHANNEL_DEFAULT)];
+			// 记着的通道不在表里：追加一条，并且只追加一条（不重复 auto、不重复已有的 tag）。
+			if (!known) values.push(channel);
+			return { values, stale: !known };
+		}
+
+		/**
 		 * 「DSH 版本」块：打开页面时查一次 npm dist-tags 并显示当前/最新版本，
 		 * 有更新给一行提醒（warn 色）。检查结果在 Host 侧缓存 6 小时，按钮可强制重查。
 		 */
@@ -1535,6 +1604,13 @@ window.__ModuleLoader__.load({
 			const current = info.current === null || info.current === undefined ? t('versionUnknown') : String(info.current);
 			const newest = info.newest === null || info.newest === undefined ? t('versionUnknown') : String(info.newest);
 			const tagsLine = formatTags(info.tags);
+			const currentChannel = versionStore.getChannel();
+			const options = channelOptions(info, currentChannel);
+			/** 一个通道的显示文案：auto 用本地化名；记着却不在表里的那条加后缀说明。 */
+			const channelLabel = (tag) => {
+				if (tag === CHANNEL_DEFAULT) return t('channelAuto');
+				return options.stale && tag === currentChannel ? tag + t('channelStaleSuffix') : tag;
+			};
 			const rows = [
 				panelRow('current', t('currentTitle'), t('currentDescPrefix') + String(info.currentSource ?? '?'), h('span', {
 					key: 'readout',
@@ -1543,21 +1619,17 @@ window.__ModuleLoader__.load({
 				// 通道选择：auto（所有通道取最高）+ registry 里实际存在的每个 dist-tag。
 				// 选项来自 `info.channels`（Host 现算），不写死 latest/next/alpha —— 将来多一条
 				// beta 线也不用改这里。切换是本地操作：Host 缓存的是原始 dist-tags，结论现算。
+				// ⚠️ 记着但这次没查到的通道也要进选项表，否则 <select> 会静默显示成第一个选项 auto
+				// （用户看到的就是「改了没保存」）—— 见 `channelOptions`。
 				panelRow('channel', t('channelTitle'), t('channelDesc'), h('select', {
 					key: 'control',
 					className: 'dspro_select',
 					'aria-label': t('channelTitle'),
-					value: versionStore.getChannel(),
+					value: currentChannel,
 					onChange: (event) => {
 						versionStore.setChannel(event.target.value);
 					}
-				}, [
-					h('option', { key: 'auto', value: CHANNEL_DEFAULT }, t('channelAuto')),
-					...(Array.isArray(info.channels) ? info.channels : []).map((tag) => h('option', {
-						key: tag,
-						value: tag
-					}, tag))
-				])),
+				}, options.values.map((tag) => h('option', { key: tag, value: tag }, channelLabel(tag))))),
 				panelRow('latest', t('latestTitle'), t('latestDescPrefix') + formatStartedAt(info.checkedAt ?? Date.now()) + (tagsLine === '' ? '' : ' · ' + tagsLine), h('span', {
 					key: 'control',
 					className: 'dspro_control'
@@ -2275,6 +2347,140 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
+		 * Web App Manifest 的名字跟着机器名走。
+		 *
+		 * Edge「安装此站点为应用」/「创建快捷方式」读的是 `<link rel="manifest">`
+		 * 指向的 manifest（name/short_name），不是 document.title；只改 tab title
+		 * 不够（2026-12-01 用户报：改了机器名，Edge 快捷方式名字没跟着变）。
+		 *
+		 * 做法：有机器名时抓一次原始 manifest，打补丁（name/short_name 改成机器名，
+		 * start_url/scope/icons 里的相对路径按原始 manifest URL 绝对化—— blob URL
+		 * 的基址不是站点根，相对路径会坏），挂成 blob URL；清空名字时还原原始 href
+		 * 与 apple-mobile-web-app-title。官方不会重写 manifest link，所以只订阅 store，
+		 * 不需要轮询/Observer。
+		 * @returns `{ dispose }`。
+		 */
+		function startManifestSource() {
+			let unsubscribe = null;
+			let disposed = false;
+			let blobUrl = null;
+			let originalHref = null;
+			let originalAppTitle = null;
+			let baseManifest = null;
+			let basePromise = null;
+
+			const manifestLink = () => document.querySelector('link[rel="manifest"]');
+			const appTitleMeta = () => document.querySelector('meta[name="apple-mobile-web-app-title"]');
+
+			const rememberOriginals = () => {
+				const link = manifestLink();
+				if (link !== null && originalHref === null) originalHref = link.getAttribute('href');
+				const meta = appTitleMeta();
+				if (meta !== null && originalAppTitle === null) originalAppTitle = meta.getAttribute('content');
+			};
+
+			const revokeBlob = () => {
+				if (blobUrl !== null) {
+					try { URL.revokeObjectURL(blobUrl); } catch { /* 撤不掉也不该挡后面的还原 */ }
+					blobUrl = null;
+				}
+			};
+
+			const absolutize = (value, baseHref) => {
+				if (typeof value !== 'string' || value === '') return value;
+				try { return new URL(value, baseHref).href; } catch { return value; }
+			};
+
+			const ensureBase = () => {
+				if (baseManifest !== null) return Promise.resolve(baseManifest);
+				if (basePromise !== null) return basePromise;
+				rememberOriginals();
+				const href = originalHref ?? './manifest.webmanifest';
+				const base = document.baseURI || (window.location && window.location.href) || 'http://localhost/';
+				let absolute;
+				try { absolute = new URL(href, base).href; } catch { absolute = href; }
+				basePromise = fetch(absolute, { credentials: 'same-origin' })
+					.then((res) => (res.ok ? res.json() : null))
+					.then((json) => {
+						if (json !== null && typeof json === 'object' && !Array.isArray(json)) {
+							baseManifest = json;
+							return baseManifest;
+						}
+						return null;
+					})
+					.catch(() => null);
+				return basePromise;
+			};
+
+			const restore = () => {
+				revokeBlob();
+				const link = manifestLink();
+				if (link !== null && originalHref !== null) link.setAttribute('href', originalHref);
+				const meta = appTitleMeta();
+				if (meta !== null && originalAppTitle !== null) meta.setAttribute('content', originalAppTitle);
+			};
+
+			const applyName = (name) => {
+				rememberOriginals();
+				void ensureBase().then((base) => {
+					if (disposed) return;
+					// 名字在 fetch 期间可能又变了：以当前 store 为准。
+					const current = machineNameStore.get();
+					if (current === '') { restore(); return; }
+					if (base === null) return;
+					const link = manifestLink();
+					if (link === null) return;
+					const docBase = document.baseURI || (window.location && window.location.href) || 'http://localhost/';
+					const baseHref = absolutize(originalHref ?? './manifest.webmanifest', docBase);
+					const patched = { ...base, name: current, short_name: current };
+					if (typeof patched.start_url === 'string') patched.start_url = absolutize(patched.start_url, baseHref);
+					if (typeof patched.scope === 'string') patched.scope = absolutize(patched.scope, baseHref);
+					if (Array.isArray(patched.icons)) {
+						patched.icons = patched.icons.map((icon) => {
+							if (icon === null || typeof icon !== 'object' || Array.isArray(icon)) return icon;
+							if (typeof icon.src !== 'string') return icon;
+							return { ...icon, src: absolutize(icon.src, baseHref) };
+						});
+					}
+					revokeBlob();
+					if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+					blobUrl = URL.createObjectURL(new Blob([JSON.stringify(patched)], { type: 'application/manifest+json' }));
+					link.setAttribute('href', blobUrl);
+					const meta = appTitleMeta();
+					if (meta !== null) meta.setAttribute('content', current);
+				}).catch(() => { /* manifest 补丁失败不该影响页面其它功能 */ });
+			};
+
+			const sync = () => {
+				if (disposed) return;
+				rememberOriginals();
+				const name = machineNameStore.get();
+				if (name === '') { restore(); return; }
+				applyName(name);
+			};
+
+			unsubscribe = machineNameStore.subscribe(sync);
+			manifestState.sync = sync;
+			manifestState.href = () => {
+				const link = manifestLink();
+				return link === null ? null : link.getAttribute('href');
+			};
+			sync();
+
+			return {
+				dispose() {
+					disposed = true;
+					if (typeof unsubscribe === 'function') unsubscribe();
+					if (manifestState.sync === sync) {
+						manifestState.sync = null;
+						manifestState.href = () => null;
+					}
+					restore();
+				}
+			};
+		}
+
+		/**
 		 * 常驻的 `/status` 来源：只为了让 logo 上的「已排程重启」徽标不看设置页脸色。
 		 *
 		 * 设置页那两份 2s 轮询（`useHostStatusPolling`）只在设置页打开时存在；用户排完程
@@ -2854,6 +3060,139 @@ window.__ModuleLoader__.load({
 			};
 		}
 
+		// #region 12b. 左侧栏宽度持久化：DSH 核心布局当前不存侧栏宽度，这里 hook layout actions 补上
+		/**
+		 * 读当前 frame 的左栏宽度（px）。frame 是 `[data-shell-bottom]` 的父节点；读不到时返回 null。
+		 * @returns {number|null}
+		 */
+		function readFrameSidebarWidth() {
+			const bottom = document.querySelector('[data-shell-bottom]');
+			const frame = bottom ? bottom.parentElement : null;
+			if (frame === null) return null;
+			const cols = String(frame.style.gridTemplateColumns || '').trim();
+			const first = cols.split(/\s+/)[0];
+			if (!first) return null;
+			const px = Number.parseFloat(first);
+			return Number.isFinite(px) ? Math.round(px) : null;
+		}
+
+		function startSidebarWidthPersistence(ctx) {
+			const state = {
+				saved: readSidebarWidth(),
+				hooked: false,
+				restored: false,
+				disposed: false,
+				layoutFound: false,
+				reason: '',
+				timer: null,
+				retries: 0
+			};
+			const original = { setSidebar: null, toggleSidebar: null, panels: null };
+
+			const persist = (width) => {
+				const clamped = clampSidebarWidth(width);
+				if (clamped === null) return null;
+				state.saved = clamped;
+				writeSidebarWidth(clamped);
+				return clamped;
+			};
+
+			const restore = (panels) => {
+				if (state.restored) return;
+				const saved = clampSidebarWidth(state.saved);
+				if (saved === null) return;
+				try {
+					panels.setSidebar(saved);
+					state.restored = true;
+				} catch (error) {
+					state.reason = error instanceof Error ? error.message : String(error);
+				}
+			};
+
+			const hookPanels = (panels) => {
+				if (state.hooked || !panels || typeof panels !== 'object') return false;
+				if (typeof panels.setSidebar !== 'function' || typeof panels.toggleSidebar !== 'function') return false;
+				original.panels = panels;
+				original.setSidebar = panels.setSidebar;
+				original.toggleSidebar = panels.toggleSidebar;
+
+				panels.setSidebar = (px) => {
+					const result = original.setSidebar.call(panels, px);
+					persist(px);
+					return result;
+				};
+
+				panels.toggleSidebar = (...args) => {
+					// 关闭前记住当前宽度；重开后 layout 默认回 280，这里恢复用户偏好。
+					const before = readFrameSidebarWidth();
+					if (before !== null && before >= SIDEBAR_WIDTH_MIN) persist(before);
+					const result = original.toggleSidebar.apply(panels, args);
+					window.setTimeout(() => {
+						if (state.disposed) return;
+						const after = readFrameSidebarWidth();
+						const bottom = document.querySelector('[data-shell-bottom]');
+						const frame = bottom ? bottom.parentElement : null;
+						const collapsed = frame ? frame.hasAttribute('data-sidebar-collapsed') : false;
+						if (!collapsed && after === SIDEBAR_WIDTH_DEFAULT && state.saved !== null && state.saved !== SIDEBAR_WIDTH_DEFAULT) {
+							try {
+								panels.setSidebar(state.saved);
+							} catch (error) {
+								/* 恢复失败不影响原本 toggle 行为。 */
+							}
+						}
+					}, 0);
+					return result;
+				};
+
+				state.hooked = true;
+				restore(panels);
+				return true;
+			};
+
+			const tryHook = () => {
+				if (state.disposed || state.hooked) return true;
+				state.retries += 1;
+				let layout = null;
+				try {
+					layout = ctx.layout || (typeof ctx.get === 'function' ? ctx.get('layout') : null);
+				} catch (error) {
+					layout = null;
+				}
+				if (!layout) return false;
+				state.layoutFound = true;
+				const panels = layout.panels;
+				if (hookPanels(panels)) return true;
+				state.reason = 'layout.panels.setSidebar/toggleSidebar not available';
+				return false;
+			};
+
+			if (!tryHook()) {
+				state.timer = window.setInterval(() => {
+					if (tryHook() || state.retries >= 50) {
+						if (state.timer !== null) window.clearInterval(state.timer);
+						state.timer = null;
+						if (!state.hooked && !state.reason) state.reason = 'layout service not found';
+					}
+				}, 200);
+			}
+
+			return {
+				state,
+				dispose() {
+					state.disposed = true;
+					if (state.timer !== null) window.clearInterval(state.timer);
+					state.timer = null;
+					const panels = original.panels;
+					if (panels && state.hooked) {
+						if (original.setSidebar) panels.setSidebar = original.setSidebar;
+						if (original.toggleSidebar) panels.toggleSidebar = original.toggleSidebar;
+					}
+					state.hooked = false;
+				}
+			};
+		}
+		// #endregion
+
 		const inject = ['slots', 'locale'];
 		// #region 13. 装配 apply：各特性按 effect 挂 + settings.section 注册
 		function apply(ctx) {
@@ -2865,6 +3204,11 @@ window.__ModuleLoader__.load({
 					clearSize();
 				};
 			}, 'setting-pro: panel geometry override');
+
+			ctx.effect(() => {
+				const source = startSidebarWidthPersistence(ctx);
+				return () => source.dispose();
+			}, 'setting-pro: persist left sidebar width');
 
 			ctx.effect(() => ctx.locale.register(NS, DICT), 'setting-pro: dictionaries');
 
@@ -2883,6 +3227,13 @@ window.__ModuleLoader__.load({
 				const source = startTabTitleSource();
 				return () => source.dispose();
 			}, 'setting-pro: browser tab title uses the machine name');
+
+			// Web App Manifest 的 name/short_name 跟着机器名走：Edge「安装为应用/创建快捷方式」
+			// 读 manifest，不读 document.title；只订阅 store，官方不重写 manifest link。
+			ctx.effect(() => {
+				const source = startManifestSource();
+				return () => source.dispose();
+			}, 'setting-pro: web app manifest uses the machine name');
 
 			// Host 状态：常驻慢轮询（5s）→ hostStatusStore。
 			// 设置页那两份 2s 轮询只在设置页打开时跑，而 logo 上的「已排程」徽标必须常驻
@@ -2952,9 +3303,20 @@ window.__ModuleLoader__.load({
 				UPDATE_CLASS,
 				ARM_CLASS,
 				tabTitle: tabTitleState,
+				manifest: manifestState,
 				hostStatusStore,
 				CHANNEL_KEY,
 				CHANNEL_DEFAULT,
+				channelOptions,
+				SIDEBAR_WIDTH_KEY,
+				SIDEBAR_WIDTH_MIN,
+				SIDEBAR_WIDTH_MAX,
+				SIDEBAR_WIDTH_DEFAULT,
+				clampSidebarWidth,
+				readSidebarWidth,
+				writeSidebarWidth,
+				readFrameSidebarWidth,
+				startSidebarWidthPersistence,
 				TABS,
 				describeModelState,
 				selectionOfProjection,

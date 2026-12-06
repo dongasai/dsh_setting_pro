@@ -39,7 +39,7 @@
 | Host | [index.js](index.js) | 七条 HTTP 路由（status/restart/schedule/cancel/version/machine/agent-tools）+ 三个模型工具（带**网关注册/注销**） + 重启引擎：用 **cgroup 叶子**判定宿主与单元名、空闲闸、把重启交给游离的 systemd 临时单元；状态里带 `startedAt`/`uptimeMs`/`dshVersion`/`machineName`/`runningSessions`（标题按 sessionId 缓存 30s，因为 `sessionTitle.get` 每次折全量事件）；版本检查查 npm dist-tags（缓存 6h）；机器名字与「开放给 agent」开关落 `$DSH_HOME/setting-pro.json`（一个文件两个键，共用同一套合并写） |
 | 浏览器 | [client.js](client.js) | 注入覆盖面板几何的 CSS、注册 `settings.section` 页（**三个分区 UI / Host / Agent**：尺寸三行 + 机器名字行 + 那一行开关｜Host 运维三行〔重启 / 空闲后重启 / 取消〕+ DSH 版本块｜开放给 agent）、轮询 Host 状态（设置页那两块共用一份 2s 轮询；`apply()` 里另起一份 **5s** 轮询给 logo 的排程徽标用）、`apply()` 里起一份版本轮询（5 分钟，设置页与 logo 箭头共用）、忙时二次确认、重连后按 `bootId` 判断「重启完成」。界面挂载各用一种官方机制，**判据都在硬性约束里，这里不重述**：品牌区顶替〔约束 18，失败退 DOM 兜底 19〕、tab title 顶替〔约束 29〕、那一行的模型格走 **list 槽并列**〔约束 22，数据源与时序 23〕 |
 | 装配 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | patch 插入条目 `id: setting-pro`；`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 `platform` / `immediately` / `inject` |
-| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ **tab title 顶替**（假 `document.title`：官方重写后重贴、清空恢复、卸载恢复）+ **工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位当前会话**滚到容器正中**（几何版 + 兜底版）、可见/被遮、闪烁撤除、扁平/搜索态静默、卸载）+ 产物形状，共 466 项；**不会真的重启、不出网、不写真实状态文件** |
+| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ **tab title 与 manifest 名字跟随机器名**（假 `document.title` + manifest link/meta：官方重写后重贴、清空恢复、卸载恢复；blob manifest、相对路径绝对化、apple-mobile-web-app-title 同步）+ **工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位当前会话**滚到容器正中**（几何版 + 兜底版）、可见/被遮、闪烁撤除、扁平/搜索态静默、卸载）+ **左侧栏宽度持久化**（hook layout actions + localStorage，拖拽写入、刷新/重开恢复）+ 产物形状，共 529 项；**不会真的重启、不出网、不写真实状态文件** |
 
 浏览器半边仍由 `@deepseek-ai/dsh-client-modules` 扫描 Host loader 条目、挑出声明了 `dsh.client` 的包后送进浏览器 ——
 `index.js` 里 `export const inject` / `apply` 的**存在本身**就是那条 loader 条目。
@@ -48,7 +48,7 @@
 
 ```mermaid
 graph TD
-    R["(根) dsh_setting_pro<br/>@dongasai/dsh-setting-pro 0.13.2"]
+    R["(根) dsh_setting_pro<br/>@dongasai/dsh-setting-pro 0.13.3"]
     R --> P["cordis.patch.yml<br/>insert id=setting-pro"]
     R --> M["package.json<br/>dsh.bundle.patch / dsh.client"]
     R --> H["index.js · Host 半边<br/>路由 + 工具 + 重启引擎"]
@@ -109,7 +109,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 | --- | --- | --- |
 | [index.js](index.js) | Host 半边 | `parseServiceUnit` / `resolveUnit` / `describeHost`（**能不能重启的判据**）/ `detectSupervisor`（仅展示用）/ `restartUnitArgv` / `createIdleWatch` / `formatDuration` / `parseVersion` / `compareVersions` / `resolveDshVersion` / `summariseVersions` / `createVersionChecker` / `stateFilePath` / `sanitizeMachineName` / `createMachineStore` / **`describeRunningSession`**（纯函数，探针直接测）、`runningSessions()`（`basename(header.cwd)` + 可选 `sessionTitle` + `TITLE_TTL_MS` 缓存）、`createRestartControl`（可注入 `machine` store，探针用假 fs）、`registerRoutes`、**`createToolGate`（网关注册/注销 + 实时视图）**、**`describeAgentTools`**（纯函数）、`registerTools`（改收 `register` 回调）、`inject`、`apply` |
 | [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **排程徽标** + 更新箭头）、`fetchStatus`**、**`startStatusSource`（apply 里的 5s `/status` 轮询，给排程徽标用）、`ARM_CLASS`**、**`startTabTitleSource`（浏览器 tab title 顶替产品名：机器名 store 订阅 + 2s 轮询 + title 元素 MutationObserver）**、**`versionStore`/`startVersionSource`/`updateAvailable`**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、**`startTreeTools`（工作区树快捷按钮：收起/展开二合一 + 定位当前会话，DOM 注入；`centerInBox`/`treeCenterScrollTop` 负责「滚到树容器垂直正中」）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
-| [probe.mjs](probe.mjs) | 静态回归探针 | **466 项 / 18 类**，写在 16 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 16）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛）、**tab title 顶替**（假 `document.title`：顶掉产品名、官方重写后重贴、清空恢复、卸载恢复）、**工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位可见/被遮/**滚到垂直正中**、闪烁撤除、扁平/搜索态静默、卸载） |
+| [probe.mjs](probe.mjs) | 静态回归探针 | **529 项 / 19 类**，写在 17 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 17）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛）、**tab title 与 manifest 名字跟随机器名**（假 `document.title` + manifest link/meta：重贴、清空恢复、blob manifest 绝对化、apple-mobile-web-app-title 同步）、**工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位可见/被遮/**滚到垂直正中**、闪烁撤除、扁平/搜索态静默、卸载）、**左侧栏宽度持久化**（hook layout actions + localStorage） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 设计取舍（正文十一节，`grep -c '^## ' IMPLEMENTATION.md` → 12 含末尾「相关文件」） | 为什么用两个属性选择器覆盖几何、为什么不自己拉起进程、npx 判据坑、为什么看所有 dist-tag、为什么当前版本要先 realpath、为什么机器名用槽位 priority、那一行为什么并列而不顶替官方选择器、工具开关为什么能即时生效、一次「点重启」的完整路径、设置页为什么按读者分三栏、通道为什么在 Host 算而缓存只存 raw、logo 箭头为什么把轮询提到 apply、工作区树快捷按钮为什么 DOM 注入 / 收起展开为什么二合一 / 展开为什么逐轮（写在第 11 节的 `### 6.`） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch | `insert: [{id: setting-pro, name: '@dongasai/dsh-setting-pro'}]` |
 | [package.json](package.json) | manifest | `dsh.bundle.patch`、`dsh.client.{platform,immediately,inject}` |
@@ -154,7 +154,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 ## 测试策略
 
 **没有前端测试环境，也没有真的重启可以在仓库里跑通**：能自动验的只有宿主侧纯逻辑与契约，
-那正是 `probe.mjs` 覆盖的 **18 类**（466 项，含「探针自己与环境隔离」这一条），分布在 16 个 `#region` 区块里
+那正是 `probe.mjs` 覆盖的 **19 类**（529 项，含「探针自己与环境隔离」这一条），分布在 17 个 `#region` 区块里
 （`grep -c '^// #region' probe.mjs` → 16，其中第 8 块之后紧跟一块 `8c`、再一块 `8b`）。**类号与区块号不是一一对应**，
 照实际位置说：第 13 类（左上角显示）、第 16 类（tab title）与第 18 类（工作区树快捷按钮）都写在第 8 块内部；
 第 17 类（文档自洽）与第 14 类同在区块 13，而第 14 类的**客户端**断言反而写在区块 14 里面。
@@ -297,16 +297,22 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
    立即重启只由人在 GUI 上点，忙时二次确认后带 `force: true`。
 8. **不要让「等待重启」阻塞请求**：`fire()` 只把临时单元交给 systemd 并等 ~150ms 让 `ENOENT` 露头，
    然后立刻返回；真正的重启由 systemd 在那个单元里做。
-9. **localStorage 键与默认值是对外契约**（**五个**）：尺寸 `dsh.setting-pro.size`（默认 1180×920、宽 640–2400 /
+9. **localStorage 键与默认值是对外契约**（**六个**）：尺寸 `dsh.setting-pro.size`（默认 1180×920、宽 640–2400 /
    高 480–1600、步进 20），重连判定 `dsh.setting-pro.pending-restart`（存发起前的 `bootId`），
    模型格开关 `dsh.setting-pro.modelPill`（缺省＝开，关掉写 `'0'`），
    设置页分区 `dsh.setting-pro.tab`（`ui`/`host`/`agent`，缺省 `ui`，坏值退回 `ui`），
-   更新通道 `dsh.setting-pro.channel`（dist-tag 名或 `auto`，缺省 `auto`＝所有通道取最高）。
+   更新通道 `dsh.setting-pro.channel`（dist-tag 名或 `auto`，缺省 `auto`＝所有通道取最高），
+   左侧栏宽度 `dsh.setting-pro.sidebarWidth`（默认 280、264–420，只持久化用户拖出的非零首选宽度；折叠状态不落盘，重开时若官方回到默认 280 则恢复已存宽度）。
    改键 = 用户已有偏好/判定失效，README 表格要同步。⚠️ 探针里的假 `window` 必须**真的**实现 localStorage：
    早先它引用了一个未声明的 `storage`，于是所有走 localStorage 的分支都被 try/catch 静默吞掉、等于没测（2026-10-17 发现）。
+   ⚠️ **存下来的值必须始终能显示出来**（2026-12-05 用户报「更新通道改后无法保存」的真形态）：
+   `<select value=…>` 的值不在 `<option>` 里时，浏览器**静默显示第一个选项**（这里是 `auto`），
+   于是「存住了、也在用」看起来就是「没保存」。所以选项表由 `channelOptions(info, channel)` 拼：
+   `auto` + Host 报的每个 dist-tag + **记着但这次没查到的那条**（带「记着，但这次没查到它的版本」后缀作说明）。
+   同理 registry 查询失败让 `channels` 空掉时，用户的选择也**不能**被顶掉。别再改回「只按 `info.channels` 铺选项」。
 10. **`client.js` 的 POST 必须带 `content-type: application/json`**，否则被 Host 侧 400 挡掉；
     错误分支要区分 `status === 0`（Host 不可达，页面可能正在重连）与 HTTP 4xx/5xx。
-11. **只改面板外框尺寸**：不动左侧导航宽度（官方 `188px`）、不动内容内边距、不给面板加新布局。
+11. **只改面板外框尺寸与布局几何**：不动内容内边距、不加新布局；左侧栏宽度由官方 UI 拖拽，本插件只在用户拖过后把首选宽度写入 `dsh.setting-pro.sidebarWidth` 并在刷新/重开后恢复（不持久化折叠状态）。
 12. **界面按钮不因「不确定」灰掉**：「重启 DSH」「空闲后重启」始终可点，点下去由 Host 用真实原因回答
     （未加载 / 不支持 / 忙 / 已排程）。用户明确要求过这一点（2026-10-17：「空闲重启不可点，应该可点」）；
     只有「取消排程」在没排程时禁用。禁用态是「没有反馈的失败」，别用它代替说明。
@@ -438,7 +444,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   动版本判定看 25，改 `status()` 字段看 26，**动 `probe.mjs` 看 27**，**把任何显示改成 React 槽位组件看 28**，
   **动浏览器 tab title 看 29**，**手写 DOM 图标（svg/path）看 30**，**动「定位当前会话」的滚动看 31**。
 - **新增硬性约束要同时改三处**：本文件那条的编号、上面这条「改哪一半看哪几条」的编号区间、README 与 IMPLEMENTATION「相关文件」表里「N 条硬性约束」的计数（2026-10-18 加约束 28 时就漏了后两处）。
-- 改完**必须**跑 `node probe.mjs`（466 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
+- 改完**必须**跑 `node probe.mjs`（529 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
   **不证明重启真的能成功、也不真的查 registry / 不真的写状态文件**（分别用假 ctx、假 fetch、假 fs）。
 - 本会话的 bash 在 bwrap 沙箱里：`systemctl --user` 连不上 user bus（`Failed to connect to bus`），
   `/proc/<宿主 pid>` 也看不到。所以**不要在沙箱里试着重启 dsh** —— 这也是本插件必须把重启放在
@@ -449,7 +455,9 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   → 未注册时 SPA 兜底回 `200 text/html`，已注册（未认证）回 `403 application/json`。
   对照物：`/workspace-editor/write`（dsh_editor 的路由）一直是后者。别被 200 骗了。
 - 别把 `--dump-config` 的 EROFS 当 bug 去改 dsh 或 profile：那是沙箱只读，不是仓库问题。
-- 版本认知：`0.13.2`（当前，tag `0.13.2`）= 0.13.1 全部内容 + **「定位当前会话」滚到树的垂直正中**
+- 版本认知：`0.13.3`（当前，tag `0.13.3`）= 0.13.2 全部内容 + **更新通选项表修复**
+  （`channelOptions` 把记着的通道补进 `<option>`，修「选了通道看起来没保存」；见约束 9 与 CHANGELOG 0.13.3 条目）。
+  `0.13.2`（tag `0.13.2`）= 0.13.1 全部内容 + **「定位当前会话」滚到树的垂直正中**
   （`centerInBox`/`treeCenterScrollTop` 取代 `scrollIntoView({block:'nearest'})`；见约束 31 与 CHANGELOG 0.13.2 条目）。
   `0.13.1`（tag `0.13.1`）= 0.13.0 全部内容 + **手写 SVG 图标的命名空间修复**
   （`createSvg()` 走 `createElementNS`，修「按钮在、图标全空」；见约束 30 与 CHANGELOG 0.13.1 条目）。
@@ -470,16 +478,16 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   `0.3.0` = 重启与最后启动时间；`0.2.0` = 只有尺寸的独立「高级设置」页；
   `0.1.0` = 控制项塞在「通用」里的旧版。README 与探针里 `settings.general.item` 那条断言是相对旧版的。
 - 本仓库已入 git 且有远端：`origin = git@github.com:dongasai/dsh_setting_pro.git`，
-  分支 `main`（已设 upstream），当前 tag `0.13.2`（附注标签，指向 `package.json` 的 `0.13.2`）。
+  分支 `main`（已设 upstream），当前 tag `0.13.3`（附注标签，指向 `package.json` 的 `0.13.3`）。
   ⚠️ 本地还留着一个**未推送**的 `0.13` tag（指向 0.13.0 那个有 bug 的提交）：它从未到过远端，
-  别推、别复用；发版一律用新号（0.13.1 起，当前 0.13.2）。
+  别推、别复用；发版一律用新号（0.13.1 起，当前 0.13.3）。
   `git status` / `git log` 可用。提交信息按上面的中文约定格式；**发版三处一起动**：
   `package.json` 的 `version`、git tag（裸版本号）、本文件与 README 的版本行。
   提醒：首个 tag 是 `0.10`，0.1.0…0.9.0 没有 tag，只是文档里的版本阶梯。
 
 ## 变更记录 (Changelog)
 
-**完整变更史（22 条，从 init-architect 首次生成到当前）在 [CHANGELOG.md](CHANGELOG.md)** ——
+**完整变更史（23 条，从 init-architect 首次生成到当前）在 [CHANGELOG.md](CHANGELOG.md)** ——
 逐条原始记录照搬、不改写，含当时写错的数字与被后续推翻的结论。
 本节只留**最近两条**与**改文档时的连带项**：历史条目里的现场数字（探针项数 / 行数 / 字典键数 / 字号）
 都是当时快照，**别照着旧条目改代码**，一律以代码与 `node probe.mjs` 当前输出为准。
@@ -490,35 +498,40 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 | 动了什么 | 必须同时改 |
 | --- | --- |
 | `control.status()` 的字段 | README「线上协议」那一行的字段清单（**约束 26**，探针双向断言会红） |
-| 新增/删除用户可见文案 | `DICT` 的 **zh 与 en 两份**（键数不等即探针失败，现各 **118** 键） |
+| 新增/删除用户可见文案 | `DICT` 的 **zh 与 en 两份**（键数不等即探针失败，现各 **119** 键） |
 | 新增路由 | 约束 6 与 README 协议表的「N 条路由」计数、`registerRoutes` 的断言（探针第 6 类） |
-| 新增 localStorage 键 | 约束 9 的「（**五个**）」计数 + README 偏好表 |
+| 新增 localStorage 键 | 约束 9 的「（**六个**）」计数 + README 偏好表 |
 | 新增硬性约束 | **三处**：本文件那条的编号、「改哪一半看哪几条」的编号区间、README 与 IMPLEMENTATION「相关文件」表里「N 条硬性约束」的计数（加约束 28 时漏了后两处） |
 | 发版 | `package.json` 的 `version` + 新 tag + README 版本行 + 本文件版本阶梯 + CHANGELOG 新条目 |
 
-- `2026-11-03T01:50:00+0800` · **工作区树快捷按钮（0.13.0：一键收起/展开 + 一键定位当前会话）**
-  （用户报：「给工作区 tree 增加一键收起/展开按钮」「增加一键定位当前会话按钮」，
-  澄清后指 DSH Web 左侧栏的工作区会话树）。实现 `startTreeTools(t)`（apply 里挂 effect，
-  与 tabTitle 同款的 DOM 注入）：锚点 `[class*="_searchSlot"]` 的 `parentElement`（分区头），
-  按钮组插在 `_headerActions` 旁；rail / 扁平分组 / 搜索结果态无锚点 → 静默不画，
-  搜索输入展开时跟着标 `data-hidden`。收起/展开是**同一个按钮**：有任一分组行
-  `aria-expanded="true"` → 「收起全部分组」（点所有展开行，走官方 `onToggle`），
-  全折 → 「展开全部分组」，展开走逐轮机制（60ms 间隔、24 轮上限，防病态深树）；
-  定位当前会话：按 `session:` 前缀查整棵子树里 `aria-selected="true"` 的行 →
-  滚到树容器垂直正中 + `.dspro_treeFlash` 闪烁 1400ms，被折叠祖先遮住时先逐轮点开
-  （token 作废旧轮次）。常驻 30s `sync` 轮询 + MutationObserver + `treeState.sync` 句柄，
-  `dispose()` 收干净。文案三键进 DICT zh/en。⚠️ 实现坑已记：① 图标 `path` 不能只按
-  `svg`/`button` 匹配；② 会话行不在 `collectRows`（`workspace:` 专属）里。
-  探针 410 → **447 项**（18 类）。只改 `client.js` 与探针 → **刷新页面**即生效。
-- `2026-11-01T14:40:00+0800` · **机器名顶替浏览器 tab 的 title**（用户报：「host name 未修改 浏览器tab的title」）。
-  缘由：机器名原先只顶左上角品牌区，多机开多个 tab 时 tab 上仍全是 `会话 — DeepSeek Harness`，
-  分不出是哪台机。格式按用户指定为**顶掉产品名**：`会话 — DeepSeek Harness` → `会话 — 机器名`，
-  无会话时整个换成机器名；没名字则**完全不碰**官方 title。
-  实现：`startTabTitleSource()`（apply 里挂 effect）订阅机器名 store（改名即时重贴）+ 2s 常驻轮询
-  + title 元素的 MutationObserver，三者共用同一个 `sync`；官方 `DocumentTitle` 按会话重写 title，
-  所以靠 `lastWritten`（上次我们自己写的整串）判「这一段是不是官方新写的原文」，与 `rawTitle`
-  配合实现「官方重写 → 重贴；清空名字 → 恢复官方原文；卸载 → 恢复」。名字带「 — 」只认最后一个分隔符。
-  探针 399 → **410 项**（17 类，分布在第 8 块内部）：进页面顶替、官方重写后重贴、无会话整换、
-  名字含破折号完整保留、重复 sync 不重复修饰、清空恢复、第二轮 apply 也贴、卸载恢复；
-  突破口记在约束 29 里（`lastWritten` 不能省，否则清空名字会把修饰过的文本存成官方原文）。
-  只改 `client.js` 与探针 → **刷新页面**即生效（Host 半边没动）。
+- `2026-12-05T16:40:00+0800` · **修复（更新通道）：选了通道却「看着像没保存」—— 存下来的值必须始终显示得出来**
+  （用户报：「更新通道」下拉改完无法保存）。实测写盘与读回都对，问题在**显示层**：`<select value=…>`
+  的 value 不在 `<option>` 里时浏览器**静默显示第一个选项**（`auto`），于是「记着的通道这一轮不在
+  `info.channels` 里」看起来就跟「没保存」一样。修复：`channelOptions(info, channel)` 把记着的那条
+  追加进选项表并标 `stale`（文案「（记着，但这次没查到它的版本）」），`value` 恒等于 `getChannel()`。
+  探针 507 → **529 项**（新增 `channelOptions` 五种输入 + `initChannel`/`setChannel` 往返 + 渲染断言）。
+  纯 client.js → **刷新页面**即生效。详见 [CHANGELOG.md](CHANGELOG.md)。
+
+- `2026-12-03T01:30:00+0800` · **功能（左侧栏）：持久化左侧栏拖拽宽度，刷新后不再重置**
+  （用户报：「现在左侧栏的宽度能拖动修改,但是无法保存,刷新后会重置」；要求在本插件增加该功能）。
+  实现（纯 client.js，无 Host/路由改动）：新增 localStorage 键 `dsh.setting-pro.sidebarWidth`
+  （默认 280、范围 264–420，与官方 `SIDEBAR_MIN/MAX/DEFAULT` 对齐），只持久化用户拖出的非零首选宽度，
+  不持久化折叠状态。`startSidebarWidthPersistence(ctx)` 轮询/注入 `ctx.layout.panels`（无公开
+  `setSidebar` API，包装内部 `panels.setSidebar/toggleSidebar`）：初始化时若有已存宽度且当前非折叠则恢复；
+  拖拽 `setSidebar` 后写入 storage；`toggleSidebar` 重开时若官方回到默认 280 且已存宽度不同，则在
+  `setTimeout(0)` 后恢复已存宽度。`apply()` 里通过 `ctx.effect` 挂载，dispose 时恢复原方法。
+  探针：新增 region 19，覆盖常量/clamp/read/write/DOM 读取、init 恢复、拖拽持久化、dispose 恢复、
+  toggle 重开恢复（fake `window.setTimeout` 调度真实 timer，测试用 `await` 等待）。探针 479 → **507 项**。
+  只改 `client.js` 与 `probe.mjs`（及文档）→ **刷新页面**即生效。
+
+- `2026-12-01T13:10:00+0800` · **修复（机器名）：Edge「安装为应用/创建快捷方式」名字跟着机器名走**
+  （用户报：「我修改了机器名字,但是 作为edge浏览器添加为快捷方式的 名字没跟着修改」）。
+  根因：Edge 安装 PWA/创建快捷方式读的是 `<link rel="manifest">` 指向的 Web App Manifest
+  的 `name`/`short_name`，不是 `document.title`；插件此前只补了 tab title，静态 manifest 仍是
+  `DeepSeek Harness` / `DSH`。修复（纯 client.js，无 Host/路由改动）：新增 `startManifestSource()`，
+  订阅 `machineNameStore`；有名字时 fetch 原始 manifest，补丁 `name`/`short_name`，把
+  `start_url`/`scope`/`icons[].src` 按原始 manifest URL 绝对化后生成 blob URL 挂到 manifest link，
+  同步 `<meta name="apple-mobile-web-app-title">`；清空名字恢复原始 href/meta 并 revoke blob。
+  官方不重写 manifest link，只订阅 store。探针 466 → **479 项**（fake DOM 补 head 查询/baseURI/
+  manifest 节点/blob URL 桩，`matches()` 修复 `tag[attr]` 复合选择器）。只改 `client.js` 与 `probe.mjs`
+  → **刷新页面**即生效。

@@ -13,11 +13,63 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 466）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 已知的两处漂移：① 探针项数（现 479）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
 > 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
 > （2026-10-18 用户指定，探针已把这两个值钉住）。
 
 ## 变更记录 (Changelog)
+
+- `2026-12-05T16:40:00+0800` · **修复（更新通道）：选了通道却「看着像没保存」—— 存下来的值必须始终显示得出来**
+  （用户报：「更新通道」下拉改完无法保存）。先复现：写盘与读回**都是对的**
+  （`dsh.setting-pro.channel` 存 `alpha`、关闭重开、刷新页面后 store 与下拉都是 `alpha`）；
+  真正的问题是**显示层**—— `<select value=…>` 的 value 不在 `<option>` 里时，浏览器**静默显示第一个选项**
+  （这里是 `auto`）。于是只要「记着的通道」这一轮不在 Host 的 `info.channels` 里
+  （registry 查不到它，或查询失败让 `channels` 空掉），重开设置页看到的就是 `auto` ——
+  用户看到的现象与「改了没保存」一模一样，而值其实一直在用。
+  修复（纯 client.js，无 Host/路由改动）：新增纯函数 `channelOptions(info, channel)`，
+  选项表 = `auto` + Host 报的每个 dist-tag + **记着但这次没查到的那条**（只追加一条、不重复 auto）；
+  追加的那条标 `stale`，文案加 `channelStaleSuffix`「（记着，但这次没查到它的版本）」，
+  既保留用户的选择、又不假装它有版本号（延续约束 15/25「说不清就说不清」的纪律）。
+  `DICT` zh/en 各加一个键；`VersionBlock` 的 `<select>` 改用这份选项表（`value` 恒等于 `getChannel()`）。
+  探针：`channelOptions` 五种输入（正常 / 缺通道 / 空 channels / 载荷未到 / channels 里混进 auto）、
+  `initChannel` 与 `setChannel` 的 localStorage 往返（空白退回 auto、同值不重复写盘 —— 用桩记写入次数）、
+  以及**渲染断言**「store 记着 `beta`、载荷里没有 `beta` 时，下拉的 value 仍是 `beta` 且选项表里有它」
+  （以前缺这一条，value 落不到任何 option 上也不会红）。探针 507 → **529 项**。
+  只改 `client.js` 与 `probe.mjs`（及文档）→ **刷新页面**即生效。
+  发布为 **0.13.3**（tag `0.13.3`）：`package.json` 0.13.2 → 0.13.3，README 版本表 / git 源安装示例 /
+  「当前 tag」行、AGENTS 结构图与版本阶梯同步；字典键 118 → 119（zh/en 各加 `channelStaleSuffix`）。
+
+- `2026-12-03T01:30:00+0800` · **功能（左侧栏）：持久化左侧栏拖拽宽度，刷新后不再重置**
+  （用户报：「现在左侧栏的宽度能拖动修改,但是无法保存,刷新后会重置」；要求在本插件增加该功能）。
+  实现（纯 client.js，无 Host/路由改动）：新增 localStorage 键 `dsh.setting-pro.sidebarWidth`
+  （默认 280、范围 264–420，与官方 `SIDEBAR_MIN/MAX/DEFAULT` 对齐），只持久化用户拖出的非零首选宽度，
+  不持久化折叠状态。`startSidebarWidthPersistence(ctx)` 轮询/注入 `ctx.layout.panels`（无公开
+  `setSidebar` API，包装内部 `panels.setSidebar/toggleSidebar`）：初始化时若有已存宽度且当前非折叠则恢复；
+  拖拽 `setSidebar` 后写入 storage；`toggleSidebar` 重开时若官方回到默认 280 且已存宽度不同，则在
+  `setTimeout(0)` 后恢复已存宽度。`apply()` 里通过 `ctx.effect` 挂载，dispose 时恢复原方法。
+  探针：新增 region 19，覆盖常量/clamp/read/write/DOM 读取、init 恢复、拖拽持久化、dispose 恢复、
+  toggle 重开恢复（fake `window.setTimeout` 调度真实 timer，测试用 `await` 等待）。探针 479 → **507 项**。
+  只改 `client.js` 与 `probe.mjs`（及文档）→ **刷新页面**即生效。
+
+- `2026-12-01T13:10:00+0800` · **修复（机器名）：Edge「安装为应用/创建快捷方式」名字跟着机器名走**
+  （用户报：「我修改了机器名字,但是 作为edge浏览器添加为快捷方式的 名字没跟着修改」）。
+  根因：Edge 安装 PWA / 创建快捷方式读的是 `<link rel="manifest">` 指向的 Web App Manifest
+  的 `name`/`short_name`，不是 `document.title`；插件此前只在 `startTabTitleSource()` 里改了
+  tab title，manifest 仍是 `dsh-web-frontend/dist/manifest.webmanifest` 里的静态
+  `DeepSeek Harness` / `DSH`。
+  修复（纯 client.js，无 Host/路由改动）：新增 `startManifestSource()`，订阅 `machineNameStore`；
+  有机器名时 fetch 一次原始 manifest，打补丁 `name`/`short_name = 机器名`，把 `start_url` / `scope`
+  / `icons[].src` 按原始 manifest URL 绝对化（blob URL 的基址不是站点根，相对路径会坏），
+  生成 `blob:` URL 挂到 `<link rel="manifest">`，同时同步 `<meta name="apple-mobile-web-app-title">`；
+  清空名字时恢复原始 href 与 meta，revoke blob URL。官方不重写 manifest link，所以只订阅 store，
+  不需要轮询/Observer。fetch/blob 失败静默 no-op，不影响页面其他功能。
+  探针：fake DOM 补 `document.head` 查询（`querySelector/querySelectorAll` 同时搜 head+body）、
+  `document.baseURI`、`link[rel="manifest"]` / `meta[name="apple-mobile-web-app-title"]` 初始节点、
+  `URL.createObjectURL/revokeObjectURL` 桩与 manifest fetch mock；`matches()` 修复 `tag[attr="val"]`
+  复合选择器（此前只认纯 attr 前缀，导致 head 里的 link/meta 查不到）。新增 13 项断言：
+  有名字时 blob manifest、name/short_name、绝对化路径、apple-mobile-web-app-title、effect 名、
+  probe 句柄、清空恢复、blob revoke。探针 466 → **479 项**。
+  只改 `client.js` 与 `probe.mjs` → **刷新页面**即生效。
 
 - `2026-11-12T02:20:00+0800` · **修复（工作区树）：定位当前会话改成滚到树的垂直正中**
   （用户报：「定位当前会话，定位到树的中间位置，目前是最底部/最顶部」）。

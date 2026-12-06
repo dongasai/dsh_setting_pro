@@ -693,20 +693,26 @@ function createFakeDom() {
 				if (/^[a-z][a-z0-9-]*$/iu.test(selector)) return element.tagName === selector.toUpperCase();
 				if (selector === '[data-window-drag]') return element.hasAttribute('data-window-drag');
 				if (selector === '[aria-hidden="true"]') return element.getAttribute('aria-hidden') === 'true';
-				// 复合属性选择器：[a="1"][b="2"] 逐组判（树工具定位会连写两个）。
-				const attrGroups = /(?:\[[A-Za-z0-9_-]+(?:\^)?="[^"]*"\])+/gu.exec(selector);
+				// 复合属性选择器：[a="1"][b="2"] 或 tag[a="1"]：逐组判（树工具定位会连写两个）。
+				const attrGroups = /(?:\[[A-Za-z0-9_-]+(?:\^)?="[^"]*"\])+/u.exec(selector);
 				if (attrGroups !== null) {
-					const parts = attrGroups[0].match(/\[[A-Za-z0-9_-]+(?:\^)?="[^"]*"\]/gu) ?? [];
-					const rest = selector.slice(attrGroups[0].length);
-					for (const part of parts) {
-						const attr = /^\[([A-Za-z0-9_-]+)(\^)?="([^"]*)"\]$/u.exec(part);
-						if (attr === null) continue;
-						const value = element.getAttribute(attr[1]);
-						if (value === null) return false;
-						if (attr[2] === '^') { if (!value.startsWith(attr[3])) return false; }
-						else if (value !== attr[3]) return false;
+					const prefix = selector.slice(0, attrGroups.index);
+					if (prefix !== '' && !/^[a-z][a-z0-9-]*$/iu.test(prefix)) {
+						// 前缀不是简单 tag：这条分支处理不了，交给后面的规则。
+					} else {
+						if (prefix !== '' && element.tagName !== prefix.toUpperCase()) return false;
+						const parts = attrGroups[0].match(/\[[A-Za-z0-9_-]+(?:\^)?="[^"]*"\]/gu) ?? [];
+						const rest = selector.slice(attrGroups.index + attrGroups[0].length);
+						for (const part of parts) {
+							const attr = /^\[([A-Za-z0-9_-]+)(\^)?="([^"]*)"\]$/u.exec(part);
+							if (attr === null) continue;
+							const value = element.getAttribute(attr[1]);
+							if (value === null) return false;
+							if (attr[2] === '^') { if (!value.startsWith(attr[3])) return false; }
+							else if (value !== attr[3]) return false;
+						}
+						return rest === '' ? true : element.matches(rest);
 					}
-					return rest === '' ? true : element.matches(rest);
 				}
 				const classContains = /^\[class\*="([^"]+)"\]$/u.exec(selector);
 				if (classContains !== null) return String(element.className).includes(classContains[1]);
@@ -779,8 +785,8 @@ function createFakeDom() {
 		createElement: (tagName) => makeElement(tagName),
 		// 真 DOM 有这个方法；SVG 图标必须经它才能拿到正确命名空间（约束 30）。
 		createElementNS: (namespace, tagName) => makeElement(tagName, namespace),
-		querySelector: (selector) => document.body.querySelector(selector),
-		querySelectorAll: (selector) => document.body.querySelectorAll(selector),
+		querySelector: (selector) => document.head.querySelector(selector) ?? document.body.querySelector(selector),
+		querySelectorAll: (selector) => [...document.head.querySelectorAll(selector), ...document.body.querySelectorAll(selector)],
 		addEventListener() {},
 		removeEventListener() {}
 	};
@@ -987,6 +993,27 @@ function createFakeDom() {
 }
 
 const fakeDocument = createFakeDom();
+fakeDocument.baseURI = 'http://localhost/';
+// manifest link + apple-mobile-web-app-title：给 manifest 名字跟随机器名的测试用。
+const fakeManifestLink = fakeDocument.createElement('link');
+fakeManifestLink.setAttribute('rel', 'manifest');
+fakeManifestLink.setAttribute('href', './manifest.webmanifest');
+fakeDocument.head.appendChild(fakeManifestLink);
+const fakeAppTitleMeta = fakeDocument.createElement('meta');
+fakeAppTitleMeta.setAttribute('name', 'apple-mobile-web-app-title');
+fakeAppTitleMeta.setAttribute('content', 'DSH');
+fakeDocument.head.appendChild(fakeAppTitleMeta);
+// manifest blob URL 桩：记录 createObjectURL/revokeObjectURL，供 manifest 名字跟随测试断言。
+const blobUrls = [];
+const revokedBlobUrls = [];
+URL.createObjectURL = (blob) => {
+	const url = 'blob:probe/' + (blobUrls.length + 1);
+	blobUrls.push({ url, blob });
+	return url;
+};
+URL.revokeObjectURL = (url) => {
+	revokedBlobUrls.push(url);
+};
 
 /** 假 MutationObserver：只记录被观察，不真的回调（对齐靠定时器与显式调用）。 */
 const observedTargets = [];
@@ -1111,6 +1138,22 @@ globalThis.fetch = async (url) => {
 		// 记下请求 URL：要断言「切通道会把 channel 带上、默认 auto 不脏 URL」。
 		versionRequests.push(String(target));
 		return json(versionRouteState.payload);
+	}
+	if (target.includes('manifest.webmanifest')) {
+		return json({
+			name: 'DeepSeek Harness',
+			short_name: 'DSH',
+			start_url: './',
+			scope: './',
+			display: 'standalone',
+			background_color: '#ffffff',
+			theme_color: '#ffffff',
+			icons: [
+				{ src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+				{ src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+				{ src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+			]
+		});
 	}
 	return { ok: false, status: 404, headers: { get: () => 'text/html' }, json: async () => null };
 };
@@ -1267,6 +1310,31 @@ check('tab title: 常驻轮询挂在 apply（2s 间隔）且 effect 名在',
 check('tab title: 头部注释写了「没名字不写 title」这一条',
 	clientSource.includes('没机器名：**不写 title**'));
 
+// —— Web App Manifest：Edge「安装为应用/创建快捷方式」读 manifest，不读 document.title ——
+// manifest 的 patch 是异步的（fetch 原始 manifest → 打补丁 → blob URL），等几轮让它落地。
+await new Promise((resolve) => setTimeout(resolve, 0));
+await new Promise((resolve) => setTimeout(resolve, 0));
+await new Promise((resolve) => setTimeout(resolve, 0));
+const manifestHref = () => fakeManifestLink.getAttribute('href');
+const manifestBlob = () => blobUrls.find((entry) => entry.url === manifestHref());
+check('manifest: 有机器名时 link href 变成 blob URL', String(manifestHref()).startsWith('blob:probe/'));
+equal('manifest: apple-mobile-web-app-title 跟着机器名', fakeAppTitleMeta.getAttribute('content'), '一号 — 测试机');
+{
+	const entry = manifestBlob();
+	const text = entry === undefined ? '{}' : await entry.blob.text();
+	const json = JSON.parse(text);
+	equal('manifest: name 跟着机器名', json.name, '一号 — 测试机');
+	equal('manifest: short_name 跟着机器名', json.short_name, '一号 — 测试机');
+	equal('manifest: start_url 绝对化（blob 基址下相对路径会坏）', json.start_url, new URL('./', document.baseURI || 'http://localhost/').href);
+	equal('manifest: scope 绝对化', json.scope, new URL('./', document.baseURI || 'http://localhost/').href);
+	check('manifest: icons src 绝对化', Array.isArray(json.icons) && json.icons.every((icon) => /^https?:\/\/|^file:\/\/\//u.test(String(icon.src))));
+	equal('manifest: display 等其他字段保留', json.display, 'standalone');
+}
+check('manifest: effect 名在 apply 里', /setting-pro: web app manifest uses the machine name/.test(clientSource));
+check('manifest: 探针柄暴露了 sync 与 href', clientModule.probe.manifest !== null
+	&& typeof clientModule.probe.manifest.sync === 'function'
+	&& typeof clientModule.probe.manifest.href === 'function');
+
 // —— logo 上的「已排程重启」徽标（0.11.0 移除「运行中」后补回的排程专用提示）——
 // 关键回归：设置页**一次都没渲染**（假 React 的 useEffect 是空操作），徽标也必须能出现 ——
 // 排程状态由 apply 里那份常驻 `/status` 轮询带进来，不靠设置页那两份 2s 轮询。
@@ -1320,6 +1388,9 @@ window.dispatchEvent(new CustomEvent(MACHINE_EVENT, { detail: { name: '' } }));
 check('品牌区: 清空名字后两个占位都被卸载', brandEntries().length === 2 && brandEntries().every((entry) => entry.disposed));
 check('品牌区: 卸载后不再插 DOM 兜底', findLabel() === null);
 equal('tab title: 清空名字后恢复官方原文', titleOf(), '会话乙 — DeepSeek Harness');
+equal('manifest: 清空名字后恢复原始 href', manifestHref(), './manifest.webmanifest');
+equal('manifest: 清空名字后恢复原始 apple-mobile-web-app-title', fakeAppTitleMeta.getAttribute('content'), 'DSH');
+check('manifest: 清空名字后旧 blob 已 revoke', revokedBlobUrls.length > 0);
 
 // ⚠️ 这一行不能省：下一段（DOM 兜底）会换掉 `globalThis.document`，
 // 而第一轮 apply 起的 30s 对齐定时器仍在跑 —— 不先收摊，它就会把节点重新插进新的假 DOM，
@@ -1533,6 +1604,84 @@ equal('分区: 变化才通知订阅者（同值不重复刷）', tabNotified, 1
 offTab();
 settingsTabStore.set('ui');
 equal('分区: 退订后不再通知', tabNotified, 1);
+
+// —— 更新通道（`dsh.setting-pro.channel`）——
+// 2026-12-05 用户报「更新通道改了保存不住」：机制上写盘是对的，问题在**读回来的显示** ——
+// `channel` 不在 `<option>` 里时浏览器静默显示第一个选项（auto），看着就像没保存。
+const { versionStore, CHANNEL_KEY: channelKey, CHANNEL_DEFAULT: channelDefault, channelOptions } = clientModule.probe;
+equal('通道: 默认值是 auto（不含通道名的裸键也退回它）', channelDefault, 'auto');
+// setChannel 当场写盘
+versionStore.setChannel('alpha');
+equal('通道: 选择写进 localStorage（键名是对外契约）', storage.get(channelKey), 'alpha');
+equal('通道: 选择当场生效（不依赖重开设置页）', versionStore.getChannel(), 'alpha');
+// 模拟重新进页面：initChannel 该从 localStorage 恢复
+storage.set(channelKey, 'next');
+equal('通道: initChannel() 恢复上次选的通道（这就是「保存住」的定义）', versionStore.initChannel(), 'next');
+storage.delete(channelKey);
+equal('通道: 没存过时 initChannel() 是 auto', versionStore.initChannel(), channelDefault);
+storage.set(channelKey, '   ');
+equal('通道: 存了空白时退回 auto（不显示成空下拉）', versionStore.initChannel(), channelDefault);
+versionStore.setChannel('alpha');
+versionStore.setChannel('');
+equal('通道: setChannel 收到空串退回 auto', versionStore.getChannel(), channelDefault);
+equal('通道: 空串退回也写进 localStorage（下次进页面才对得上）', storage.get(channelKey), channelDefault);
+let channelWrites = 0;
+const rawSetChannel = window.localStorage.setItem;
+window.localStorage.setItem = (key, value) => {
+	if (key === channelKey) channelWrites += 1;
+	rawSetChannel(key, value);
+};
+versionStore.setChannel(channelDefault);
+equal('通道: 同值不重复写盘', channelWrites, 0);
+window.localStorage.setItem = rawSetChannel;
+// 用户的选择必须**始终可见**：不在 Host 的通道表里也要补一条，不能静默落成 auto。
+const channelList = { channels: ['latest', 'alpha'] };
+deepEqual('通道选项: auto 在第一位 + 每个 dist-tag（顺序照 Host 报的）',
+	channelOptions(channelList, 'alpha').values, ['auto', 'latest', 'alpha']);
+check('通道选项: 在表里的通道不算 stale', channelOptions(channelList, 'alpha').stale === false);
+check('通道选项: auto 永远不算 stale',
+	channelOptions(channelList, channelDefault).stale === false);
+deepEqual('通道选项: 记着但这次没查到的通道也进选项表（否则下拉会静默显示 auto）',
+	channelOptions(channelList, 'beta').values, ['auto', 'latest', 'alpha', 'beta']);
+check('通道选项: 补进来的那条标 stale（给文案加后缀）', channelOptions(channelList, 'beta').stale === true);
+deepEqual('通道选项: 还没查回载荷时也保留用户的选择',
+	channelOptions(null, 'beta').values, ['auto', 'beta']);
+// 第一次进页面就断网时 `channels` 是空的：这时下拉里只剩 auto，用户记着的通道会被浏览器顶掉。
+deepEqual('通道选项: registry 一次都没查成（channels 空）时也保留用户的选择',
+	channelOptions({ channels: [] }, 'alpha').values, ['auto', 'alpha']);
+check('通道选项: channels 空时那条标 stale（文案说「这次没查到」，不说它不存在）',
+	channelOptions({ channels: [] }, 'alpha').stale === true);
+deepEqual('通道选项: channels 里混进 auto 也不重复',
+	channelOptions({ channels: ['auto', 'latest'] }, 'latest').values, ['auto', 'latest']);
+// 渲染层验证：store 里记着 beta、载荷里没有 beta，下拉仍应把 beta 渲染成选中项。
+// （这就是用户那个「改了没保存」的形态：不补这一条，浏览器会把下拉显示成 auto。）
+versionStore.setChannel('beta');
+const channelSelectOf = (node) => {
+	const stack = [node];
+	while (stack.length > 0) {
+		const item = stack.pop();
+		if (Array.isArray(item)) { stack.push(...item); continue; }
+		if (item === null || typeof item !== 'object') continue;
+		// 函数组件在渲染树里只是个元素：要像 renderNode 那样真的调一次才看得到它的产物。
+		if (typeof item.type === 'function') { stack.push(item.type(item.props ?? {})); continue; }
+		if (item.props !== undefined && item.props.className === 'dspro_select') return item;
+		stack.push(...(item.children ?? []));
+	}
+	return null;
+};
+const optionsOf = (select) => (select === null ? [] : (select.children ?? []).flat().map((opt) => opt.props.value));
+{
+	const staleSelect = channelSelectOf(treeFor('host'));
+	check('通道渲染: 下拉框存在', staleSelect !== null);
+	equal('通道渲染: 下拉的 value 就是记着的通道（不是 auto）',
+		staleSelect === null ? null : staleSelect.props.value, 'beta');
+	deepEqual('通道渲染: 记着的通道不在载荷里时补进选项表',
+		optionsOf(staleSelect), ['auto', 'latest', 'alpha', 'beta']);
+	// 选中项存在 => 浏览器显示的就是 beta。以前缺这一条，value 落不到任何 option 上。
+	check('通道渲染: beta 真的在选项里（下拉不会退回显示 auto）',
+		optionsOf(staleSelect).includes(staleSelect === null ? '' : staleSelect.props.value));
+	versionStore.setChannel(channelDefault);
+}
 
 // tab 条有样式（否则界面上是三个浏览器默认裸按钮）。CSS 是注入的字符串、
 // 假 DOM 不看样式，所以只能像字号那样做源码断言。
@@ -2566,6 +2715,143 @@ for (const [route, name] of [[ROUTE_AGENT_TOOLS, 'agent-tools'], [ROUTE_MACHINE,
 	for (const disposer of lateDisposers) disposer();
 }
 
+// #endregion
+
+// #region 19. 左侧栏宽度持久化（hook layout actions + localStorage）
+// DSH 核心 layout 不持久化侧栏宽度；本插件在浏览器侧 hook panels.setSidebar/toggleSidebar。
+{
+	const probe = clientModule.probe;
+	const KEY = probe.SIDEBAR_WIDTH_KEY;
+	// 清理本区用到的 storage 键，避免受前面用例残留影响。
+	storage.delete(KEY);
+
+	check('侧栏宽度: KEY 是对外契约', KEY === 'dsh.setting-pro.sidebarWidth', KEY);
+	equal('侧栏宽度: MIN 常量', probe.SIDEBAR_WIDTH_MIN, 264);
+	equal('侧栏宽度: MAX 常量', probe.SIDEBAR_WIDTH_MAX, 420);
+	equal('侧栏宽度: DEFAULT 常量', probe.SIDEBAR_WIDTH_DEFAULT, 280);
+
+	// clamp
+	equal('侧栏宽度: clamp 正常值', probe.clampSidebarWidth(300), 300);
+	equal('侧栏宽度: clamp 四舍五入', probe.clampSidebarWidth(300.6), 301);
+	equal('侧栏宽度: clamp 下限', probe.clampSidebarWidth(100), 264);
+	equal('侧栏宽度: clamp 上限', probe.clampSidebarWidth(999), 420);
+	equal('侧栏宽度: clamp 非数字返回 null', probe.clampSidebarWidth('abc'), null);
+	equal('侧栏宽度: clamp NaN 返回 null', probe.clampSidebarWidth(NaN), null);
+
+	// read/write
+	equal('侧栏宽度: 无存储时 read 返回 null', probe.readSidebarWidth(), null);
+	equal('侧栏宽度: write 正常值返回 clamped', probe.writeSidebarWidth(350), 350);
+	equal('侧栏宽度: write 后 read 回来', probe.readSidebarWidth(), 350);
+	equal('侧栏宽度: write 坏值返回 null 且不覆盖', probe.writeSidebarWidth('bad'), null);
+	equal('侧栏宽度: 坏值写入后原值仍在', probe.readSidebarWidth(), 350);
+	storage.set(KEY, 'not-a-number');
+	equal('侧栏宽度: storage 坏数据 read 返回 null', probe.readSidebarWidth(), null);
+	storage.delete(KEY);
+
+	// readFrameSidebarWidth：需要 data-shell-bottom 的父节点带 gridTemplateColumns
+	{
+		const prevDoc = globalThis.document;
+		const body = prevDoc.createElement('body');
+		const frame = prevDoc.createElement('div');
+		frame.style.gridTemplateColumns = '320px minmax(400px, 1fr) 0px';
+		const bottom = prevDoc.createElement('div');
+		bottom.setAttribute('data-shell-bottom', 'true');
+		frame.appendChild(bottom);
+		body.appendChild(frame);
+		// 临时挂到当前 document.body 上
+		const host = prevDoc.body || prevDoc.documentElement;
+		host.appendChild(frame);
+		equal('侧栏宽度: readFrameSidebarWidth 读第一列', probe.readFrameSidebarWidth(), 320);
+		frame.style.gridTemplateColumns = '0px minmax(0px, 1fr) 0px';
+		equal('侧栏宽度: readFrameSidebarWidth 读到 0（收起态）', probe.readFrameSidebarWidth(), 0);
+		frame.remove();
+	}
+
+	// hook: 直接提供 layout.panels，应立即 hook 并恢复已保存宽度
+	{
+		storage.set(KEY, '360');
+		const calls = [];
+		const panels = {
+			setSidebar(px) { calls.push(['set', px]); },
+			toggleSidebar() { calls.push(['toggle']); }
+		};
+		const frame = globalThis.document.createElement('div');
+		frame.style.gridTemplateColumns = '280px minmax(400px, 1fr) 0px';
+		const bottom = globalThis.document.createElement('div');
+		bottom.setAttribute('data-shell-bottom', 'true');
+		frame.appendChild(bottom);
+		const host = globalThis.document.body || globalThis.document.documentElement;
+		host.appendChild(frame);
+
+		const fakeCtx = {
+			layout: { panels },
+			get() { return null; }
+		};
+		const handle = probe.startSidebarWidthPersistence(fakeCtx);
+		check('侧栏宽度: 立即 hook 成功', handle.state.hooked === true, JSON.stringify(handle.state));
+		check('侧栏宽度: layoutFound 标记', handle.state.layoutFound === true);
+		// 恢复应调用 setSidebar(360)
+		check('侧栏宽度: init 恢复调用 setSidebar(saved)',
+			calls.some((c) => c[0] === 'set' && c[1] === 360),
+			JSON.stringify(calls));
+		check('侧栏宽度: restored 标记', handle.state.restored === true);
+
+		// 拖拽 setSidebar 应持久化
+		calls.length = 0;
+		panels.setSidebar(300);
+		check('侧栏宽度: setSidebar 仍调用原函数', calls.some((c) => c[0] === 'set' && c[1] === 300), JSON.stringify(calls));
+		equal('侧栏宽度: 拖拽后写入 storage', storage.get(KEY), '300');
+
+		handle.dispose();
+		frame.remove();
+	}
+	// toggle 重开恢复：单独一组，精确控制 DOM 时序
+	{
+		storage.set(KEY, '340');
+		const calls = [];
+		const panels = {
+			setSidebar(px) { calls.push(['set', px]); frame.style.gridTemplateColumns = px + 'px minmax(400px, 1fr) 0px'; },
+			toggleSidebar() {
+				calls.push(['toggle']);
+				// 模拟宽屏重开：layout 把 sidebar 设回 280
+				frame.style.gridTemplateColumns = '280px minmax(400px, 1fr) 0px';
+			}
+		};
+		const frame = globalThis.document.createElement('div');
+		frame.style.gridTemplateColumns = '340px minmax(400px, 1fr) 0px';
+		const bottom = globalThis.document.createElement('div');
+		bottom.setAttribute('data-shell-bottom', 'true');
+		frame.appendChild(bottom);
+		const host = globalThis.document.body || globalThis.document.documentElement;
+		host.appendChild(frame);
+
+		const handle = probe.startSidebarWidthPersistence({ layout: { panels }, get() { return null; } });
+		calls.length = 0; // 清掉 init 恢复的调用
+		panels.toggleSidebar();
+		// fake window.setTimeout 调度到真实 globalThis.setTimeout(fn,0)，恢复是异步的
+		await new Promise((r) => globalThis.setTimeout(r, 30));
+		check('侧栏宽度: toggle 重开默认280后恢复 saved',
+			calls.some((c) => c[0] === 'set' && c[1] === 340),
+			JSON.stringify({ calls, saved: handle.state.saved, after: probe.readFrameSidebarWidth() }));
+		handle.dispose();
+		frame.remove();
+	}
+
+	// dispose 恢复原方法
+	{
+		storage.delete(KEY);
+		const origSet = (px) => px;
+		const origToggle = () => 't';
+		const panels = { setSidebar: origSet, toggleSidebar: origToggle };
+		const handle = probe.startSidebarWidthPersistence({ layout: { panels }, get() { return null; } });
+		check('侧栏宽度: hook 后方法被替换', panels.setSidebar !== origSet);
+		handle.dispose();
+		check('侧栏宽度: dispose 恢复 setSidebar', panels.setSidebar === origSet);
+		check('侧栏宽度: dispose 恢复 toggleSidebar', panels.toggleSidebar === origToggle);
+	}
+
+	storage.delete(KEY);
+}
 // #endregion
 
 if (failures.length > 0) {

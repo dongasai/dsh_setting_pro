@@ -24,7 +24,7 @@
 | 项 | 值 |
 | --- | --- |
 | 包名 | `@dongasai/dsh-setting-pro` |
-| 版本 | **0.13.2**（与 `package.json` 一致，tag `0.13.2`）。⚠️ 老 tag **`0.10`** 只指向首个提交，**不含** 2026-10-18 那个「dsh 版本读错 → 更新检查废掉」的修复；要拿到最新代码请装 `#0.13.2` |
+| 版本 | **0.13.3**（与 `package.json` 一致，tag `0.13.3`）。⚠️ 老 tag **`0.10`** 只指向首个提交，**不含** 2026-10-18 那个「dsh 版本读错 → 更新检查废掉」的修复；要拿到最新代码请装 `#0.13.3` |
 | profile 行 id | `setting-pro` |
 | 源码 | `/data/ai/dsh/dsh_setting_pro` |
 | 界面入口 | 「设置 → 高级设置」（左侧导航最后一项；图标是官方给未知 id 的默认齿轮） |
@@ -67,10 +67,10 @@ grep -n setting-pro ~/.dsh/profiles/web/package.json
 ls -l ~/.dsh/profiles/web/node_modules/@dongasai/   # 应有一条软链指回源码目录
 ```
 
-**③ git 源**（已发布：`git@github.com:dongasai/dsh_setting_pro.git`，当前 tag `0.13.2`）：URL 后加 `#<tag|分支|commit>` 钉版本，**前缀必须是 `git+` 或 `github:`**：
+**③ git 源**（已发布：`git@github.com:dongasai/dsh_setting_pro.git`，当前 tag `0.13.3`）：URL 后加 `#<tag|分支|commit>` 钉版本，**前缀必须是 `git+` 或 `github:`**：
 
 ```bash
-dsh plugin --profile web add 'github:dongasai/dsh_setting_pro#0.13.2'   # 当前 tag 是 0.13.2
+dsh plugin --profile web add 'github:dongasai/dsh_setting_pro#0.13.3'   # 当前 tag 是 0.13.3
 ```
 
 坑（三条都踩过）：
@@ -190,7 +190,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch：只 `insert` 一行 `id: setting-pro` |
 | [package.json](package.json) | manifest：`dsh.bundle.patch` 指向 patch；`dsh.client` 声明 `platform/immediately/inject` |
-| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**466 项**，不出网、不写真实状态文件 |
+| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**529 项**，不出网、不写真实状态文件 |
 | [README.md](README.md) / [IMPLEMENTATION.md](IMPLEMENTATION.md) / [AGENTS.md](AGENTS.md) | 怎么用 / 为什么 / 给 agent 的约束 |
 
 **Host 半边注入的服务**（`index.js`）：`webServer`（挂路由）、`connection`（信任围栏）、
@@ -295,7 +295,7 @@ curl -s -X POST -H 'content-type: application/json' \
 ### 命令行能覆盖的部分
 
 ```bash
-# 0) 静态回归探针：466 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
+# 0) 静态回归探针：529 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
 #    机器名与开关的清洗存取（假 fs，不碰 ~/.dsh）/ 组件渲染 / 品牌区顶替与 DOM 兜底 /
 #    浏览器 tab 标题顶替 / 设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
 #    空基准不判更新）/ 模型格（三段拼法、id 退路、开关落盘、挂不上时不冒异常）/
@@ -386,7 +386,10 @@ DSH 版本四条：
       `alpha` 更新 → 有新版本）；选一个 registry 里没有的通道会明说「这个通道没有发布过」，
       **不会**骗你说「已是最新」；
 - [ ] 有更新时，**左上角 logo 旁出现一个向上箭头**（悬停写「dsh 有更新：<版本> (<通道>) · 通道 <所选通道>」）；
-      切到没有更新的通道后箭头消失。
+      切到没有更新的通道后箭头消失；
+- [ ] 「更新通道」的选择**存得住**：选完关掉设置页再打开、或刷新页面，下拉仍停在**你选的那条**；
+      就算那条这次没在 registry 里查到（例如断网），下拉里也留着它并标注「记着，但这次没查到它的版本」，
+      **不会**退回显示 `auto`。
 
 ⚠️ 这一条要**重启 dsh 之后**才成立（2026-10-18 修的是 Host 半边的 `index.js`）。
 
@@ -425,16 +428,18 @@ DSH 版本四条：
   关掉之后**所有**会话里的模型都看不到这三个工具（页面上人点的按钮不受影响）。改它**即时生效**、不用重启；
   但对**已经开场**的回合不追溯 —— 工具列表是在那次请求里发给模型的，正在跑的那轮仍可能带着它调用（会被 Host 侧
   正常执行，因为路由一直在）。想要「绝对没有模型能用」，关掉后再把在跑的会话停掉。
-- **浏览器侧偏好只存在本机浏览器**（`localStorage`，共五个键，不跨设备同步、Host 半边不存）：
+- **浏览器侧偏好只存在本机浏览器**（`localStorage`，共六个键，不跨设备同步、Host 半边不存）：
   `dsh.setting-pro.size`（面板尺寸）、`dsh.setting-pro.pending-restart`（重连判定用的 `bootId`）、
   `dsh.setting-pro.modelPill`（那一格显不显示）、`dsh.setting-pro.tab`（设置页停在哪个分区）、
-  `dsh.setting-pro.channel`（更新通道）。改键 = 用户已有偏好失效。
+  `dsh.setting-pro.channel`（更新通道；记着的那条通道若这次没在 registry 里查到，下拉里仍会保留它并标注
+  「记着，但这次没查到它的版本」—— 不会把你的选择悄悄变回 `auto`）、
+  `dsh.setting-pro.sidebarWidth`（左侧栏首选宽度，264–420，只记用户拖出的非零宽度；折叠状态不落盘）。改键 = 用户已有偏好失效。
 - **更新提示只看 dist-tags，不替你升级**：不下载、不改 profile、不替你把 dsh 换成别的通道 ——
   「更新通道」下拉只决定**拿哪条线做比较**（进而决定 logo 上有没有箭头），不改你的安装。
   要知道「重启后是不是变成新版」，重启完再看一次当前版本。
 - **工具名 `dsh_restart_*` 由本插件占用**；装其它提供同名工具的重启类插件会撞名。
-- 本仓库已入 git 并推到 `git@github.com:dongasai/dsh_setting_pro.git`（`main` + 附注标签 `0.13.2`；`0.10` 是更早那个）。
-  tag 用**裸版本号**：`0.13.2` ↔ `package.json` 的 `0.13.2`。
+- 本仓库已入 git 并推到 `git@github.com:dongasai/dsh_setting_pro.git`（`main` + 附注标签 `0.13.3`；`0.10` 是更早那个）。
+  tag 用**裸版本号**：`0.13.3` ↔ `package.json` 的 `0.13.3`。
 - **第一个 tag 就是 `0.10`**，早期 0.1.0…0.9.0 只是文档里的版本阶梯（`0.1.0` 指「控制项塞在通用里」
   的旧版），**没有对应 tag** —— 别按 tag 名推算功能顺序，也别去 `#0.9`（不存在）。
 
@@ -444,7 +449,7 @@ DSH 版本四条：
 | --- | --- |
 | [index.js](index.js) | Host 半边（1514 行） |
 | [client.js](client.js) | 浏览器半边（2976 行） |
-| [probe.mjs](probe.mjs) | 静态回归探针（466 项） |
+| [probe.mjs](probe.mjs) | 静态回归探针（529 项） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 为什么这么实现 |
 | [AGENTS.md](AGENTS.md) | 给 agent 的约束（31 条硬性约束、改动连带项） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（逐条原始记录，含当时写错的数字与被推翻的结论） |
