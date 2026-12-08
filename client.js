@@ -3083,11 +3083,15 @@ window.__ModuleLoader__.load({
 				restored: false,
 				disposed: false,
 				layoutFound: false,
+				mode: 'pending',
+				domMode: false,
 				reason: '',
 				timer: null,
 				retries: 0
 			};
 			const original = { setSidebar: null, toggleSidebar: null, panels: null };
+			/** DOM 兜底：bound actions 只读时，宽度变化只能从 frame 的 grid 上读回来。 */
+			const domWatch = { observer: null, last: null, collapsed: false };
 
 			const persist = (width) => {
 				const clamped = clampSidebarWidth(width);
@@ -3109,6 +3113,55 @@ window.__ModuleLoader__.load({
 				}
 			};
 
+			/**
+			 * 只读 actions 的退路：包装不上时，用 MutationObserver 盯 frame 的 grid。
+			 * 拖拽会改 grid，所以「写 storage」不需要任何私有 API；恢复仍只调 `setSidebar`（调用，不是赋值）。
+			 * @param panels - layout 的 bound actions（可能只读）。
+			 * @returns 是否成功开始观察。
+			 */
+			const startDomWatch = (panels) => {
+				if (state.domMode === true || state.hooked || state.disposed) return true;
+				if (typeof MutationObserver !== 'function') return false;
+				const bottom = document.querySelector('[data-shell-bottom]');
+				const frame = bottom ? bottom.parentElement : null;
+				if (frame === null) return false;
+
+				const sync = () => {
+					if (state.disposed) return;
+					const width = readFrameSidebarWidth();
+					if (width === null) return;
+					// 收起态（rail 56 / 0 / 窄屏）：只记标记，绝不覆盖用户偏好。
+					if (width < SIDEBAR_WIDTH_MIN) {
+						domWatch.collapsed = true;
+						return;
+					}
+					// 从收起重回默认宽度 = 官方 toggle 重开：把已存宽度还回去。
+					if (domWatch.collapsed && width === SIDEBAR_WIDTH_DEFAULT && state.saved !== null && state.saved !== SIDEBAR_WIDTH_DEFAULT) {
+						domWatch.collapsed = false;
+						domWatch.last = state.saved;
+						try {
+							panels.setSidebar(state.saved);
+						} catch (error) {
+							/* 恢复失败不影响拖拽本身。 */
+						}
+						return;
+					}
+					domWatch.collapsed = false;
+					// 默认宽度不算「用户拖出的首选宽度」；同值不重复写。
+					if (width === SIDEBAR_WIDTH_DEFAULT || width === domWatch.last) return;
+					domWatch.last = width;
+					persist(width);
+				};
+
+				domWatch.observer = new MutationObserver(sync);
+				domWatch.observer.observe(frame, { attributes: true, attributeFilter: ['style'] });
+				state.domMode = true;
+				state.mode = 'dom';
+				// 基线：先记下当前宽度，免得把「还没动的默认宽度」当成一次拖拽。
+				domWatch.last = readFrameSidebarWidth();
+				return true;
+			};
+
 			const hookPanels = (panels) => {
 				if (state.hooked || !panels || typeof panels !== 'object') return false;
 				if (typeof panels.setSidebar !== 'function' || typeof panels.toggleSidebar !== 'function') return false;
@@ -3116,13 +3169,13 @@ window.__ModuleLoader__.load({
 				original.setSidebar = panels.setSidebar;
 				original.toggleSidebar = panels.toggleSidebar;
 
-				panels.setSidebar = (px) => {
+				const setSidebar = (px) => {
 					const result = original.setSidebar.call(panels, px);
 					persist(px);
 					return result;
 				};
 
-				panels.toggleSidebar = (...args) => {
+				const toggleSidebar = (...args) => {
 					// 关闭前记住当前宽度；重开后 layout 默认回 280，这里恢复用户偏好。
 					const before = readFrameSidebarWidth();
 					if (before !== null && before >= SIDEBAR_WIDTH_MIN) persist(before);
@@ -3144,25 +3197,64 @@ window.__ModuleLoader__.load({
 					return result;
 				};
 
+				// bound actions 可能是只读对象：赋值失败必须显式记原因，不能让半改状态留下。
+				let applied = false;
+				try {
+					panels.setSidebar = setSidebar;
+					panels.toggleSidebar = toggleSidebar;
+					applied = panels.setSidebar === setSidebar && panels.toggleSidebar === toggleSidebar;
+				} catch (error) {
+					state.reason = error instanceof Error ? error.message : String(error);
+				}
+				if (!applied) {
+					try {
+						panels.setSidebar = original.setSidebar;
+						panels.toggleSidebar = original.toggleSidebar;
+					} catch (error) {
+						/* 只读对象，回滚也写不进去；原值本来就没变。 */
+					}
+					if (!state.reason) state.reason = 'layout.panels actions are read-only';
+					return false;
+				}
+
 				state.hooked = true;
-				restore(panels);
+				state.mode = 'hooks';
 				return true;
 			};
 
 			const tryHook = () => {
 				if (state.disposed || state.hooked) return true;
 				state.retries += 1;
+				// ⚠️ 两个入口必须分开 try：cordis 的 `ctx.xxx` 在未 inject 时**抛**
+				// `cannot get property "xxx" without inject`，写成一个 `||` 表达式会让
+				// 抛错直接跳到 catch，`ctx.get()` 永远轮不到执行（2026-12-09 实测：
+				// 探针全绿、真机上 localStorage 一直是 null，就是因为这里）。
 				let layout = null;
 				try {
-					layout = ctx.layout || (typeof ctx.get === 'function' ? ctx.get('layout') : null);
+					layout = ctx.layout;
 				} catch (error) {
 					layout = null;
+				}
+				if (!layout && typeof ctx.get === 'function') {
+					try {
+						layout = ctx.get('layout');
+					} catch (error) {
+						layout = null;
+					}
 				}
 				if (!layout) return false;
 				state.layoutFound = true;
 				const panels = layout.panels;
+				if (!panels || typeof panels.setSidebar !== 'function') {
+					if (!state.reason) state.reason = 'layout.panels.setSidebar/toggleSidebar not available';
+					return false;
+				}
+				// 恢复只依赖「调用」，不依赖「改写」——所以先恢复，再尝试包装。
+				restore(panels);
 				if (hookPanels(panels)) return true;
-				state.reason = 'layout.panels.setSidebar/toggleSidebar not available';
+				// 包装不上（bound actions 只读）→ 退回 DOM 观察，拖拽照样落盘。
+				if (startDomWatch(panels)) return true;
+				if (!state.reason) state.reason = 'layout.panels actions are read-only and no frame to observe';
 				return false;
 			};
 
@@ -3176,12 +3268,18 @@ window.__ModuleLoader__.load({
 				}, 200);
 			}
 
+			// 排查入口：真机上看 `window.__dsproSidebar` 就能知道挂没挂上、为什么没挂上
+			// （hooked / layoutFound / reason / saved / retries）。纯只读诊断，探针也会赋值。
+			if (typeof window !== 'undefined') window.__dsproSidebar = state;
+
 			return {
 				state,
 				dispose() {
 					state.disposed = true;
 					if (state.timer !== null) window.clearInterval(state.timer);
 					state.timer = null;
+					if (domWatch.observer !== null) domWatch.observer.disconnect();
+					domWatch.observer = null;
 					const panels = original.panels;
 					if (panels && state.hooked) {
 						if (original.setSidebar) panels.setSidebar = original.setSidebar;
@@ -3193,7 +3291,9 @@ window.__ModuleLoader__.load({
 		}
 		// #endregion
 
-		const inject = ['slots', 'locale'];
+		// `layout` 是官方 `@deepseek-ai/dsh-client-ui-layout` 提供的服务：没它就拿不到
+		// 侧栏的 setSidebar（见约束 32）。声明成依赖让 cordis 等服务就绪再 apply。
+		const inject = ['slots', 'locale', 'layout'];
 		// #region 13. 装配 apply：各特性按 effect 挂 + settings.section 注册
 		function apply(ctx) {
 			ctx.effect(() => {

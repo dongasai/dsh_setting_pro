@@ -218,8 +218,9 @@ check('client.js: 仍注册 settings.section', client.includes("'settings.sectio
 check('client.js: 面板几何覆盖仍在', client.includes('data-shortcut-modal'));
 
 const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-deepEqual('package.json: dsh.client.inject 未被改动', manifest.dsh.client.inject, [
+deepEqual('package.json: dsh.client.inject 声明了 layout 包', manifest.dsh.client.inject, [
 	'@deepseek-ai/dsh-client-ui-settings-general',
+	'@deepseek-ai/dsh-client-ui-layout',
 	'@deepseek-ai/dsh-client-locale'
 ]);
 equal('package.json: platform 仍是 web', manifest.dsh.client.platform, 'web');
@@ -1022,7 +1023,7 @@ class FakeMutationObserver {
 		this.callback = callback;
 	}
 	observe(target, options) {
-		observedTargets.push({ target, options });
+		observedTargets.push({ target, options, observer: this });
 	}
 	disconnect() {
 		this.disconnected = true;
@@ -1173,7 +1174,7 @@ const clientModule = clientDefinition.factory((spec) => {
 	if (spec === 'react') return fakeReact;
 	throw new Error('client.js require 了预期外的包：' + spec);
 });
-deepEqual('client.js: inject 只声明 slots 与 locale', clientModule.inject, ['slots', 'locale']);
+deepEqual('client.js: inject 声明 slots / locale / layout', clientModule.inject, ['slots', 'locale', 'layout']);
 
 /** 假槽位表：记录每次 register（含 priority），并支持卸载。 */
 function createFakeSlots(options = {}) {
@@ -2765,6 +2766,90 @@ for (const [route, name] of [[ROUTE_AGENT_TOOLS, 'agent-tools'], [ROUTE_MACHINE,
 		frame.style.gridTemplateColumns = '0px minmax(0px, 1fr) 0px';
 		equal('侧栏宽度: readFrameSidebarWidth 读到 0（收起态）', probe.readFrameSidebarWidth(), 0);
 		frame.remove();
+	}
+
+	// 回归：cordis 的 `ctx.layout` 在未 inject 时**抛** `cannot get property "layout" without inject`，
+	// 写成 `ctx.layout || ctx.get('layout')` 会让抛错跳过兜底 —— 2026-12-09 真机 bug（探针全绿、localStorage 一直是 null）。
+	{
+		storage.set(KEY, '330');
+		const calls = [];
+		const panels = { setSidebar(px) { calls.push(['set', px]); }, toggleSidebar() { calls.push(['toggle']); } };
+		const fakeCtx = {
+			get layout() { throw new Error('cannot get property "layout" without inject'); },
+			get(name) { return name === 'layout' ? { panels } : null; }
+		};
+		const handle = probe.startSidebarWidthPersistence(fakeCtx);
+		check('侧栏宽度: ctx.layout 抛错时仍用 ctx.get 兜底', handle.state.hooked === true, JSON.stringify(handle.state));
+		check('侧栏宽度: 兜底路径恢复用到 saved', calls.some((c) => c[0] === 'set' && c[1] === 330), JSON.stringify(calls));
+		handle.dispose();
+		storage.delete(KEY);
+	}
+
+	// 只读 actions 且没有 frame：记原因、不抛、不挂死
+	{
+		storage.delete(KEY);
+		const panels = Object.freeze({ setSidebar() {}, toggleSidebar() {} });
+		let threw = null;
+		let handle = null;
+		try {
+			handle = probe.startSidebarWidthPersistence({ layout: { panels }, get() { return null; } });
+		} catch (error) {
+			threw = error;
+		}
+		check('侧栏宽度: 只读 panels 不抛错', threw === null, threw && threw.message);
+		check('侧栏宽度: 只读 panels 记下原因', handle !== null && handle.state.hooked === false && typeof handle.state.reason === 'string' && handle.state.reason.length > 0, JSON.stringify(handle && handle.state));
+		check('侧栏宽度: 无 frame 时没有 domMode', handle !== null && handle.state.domMode === false);
+		handle && handle.dispose();
+	}
+
+	// 只读 actions + 有 frame：退回 DOM 观察（拖拽照样落盘，重开恢复调到 setSidebar）
+	{
+		storage.delete(KEY);
+		const calls = [];
+		const panels = Object.freeze({
+			setSidebar(px) { calls.push(['set', px]); },
+			toggleSidebar() { calls.push(['toggle']); }
+		});
+		const frame = globalThis.document.createElement('div');
+		frame.style.gridTemplateColumns = '280px minmax(400px, 1fr) 0px';
+		const bottom = globalThis.document.createElement('div');
+		bottom.setAttribute('data-shell-bottom', 'true');
+		frame.appendChild(bottom);
+		const host = globalThis.document.body || globalThis.document.documentElement;
+		host.appendChild(frame);
+
+		const handle = probe.startSidebarWidthPersistence({ layout: { panels }, get() { return null; } });
+		check('侧栏宽度: 只读 actions 退回 DOM 观察', handle.state.domMode === true && handle.state.mode === 'dom' && handle.state.hooked === false, JSON.stringify(handle.state));
+		const watched = observedTargets.at(-1);
+		check('侧栏宽度: DOM 观察挂在 frame 的 style 上',
+			watched !== undefined && watched.observer !== undefined && watched.target === frame && Array.isArray(watched.options.attributeFilter) && watched.options.attributeFilter.includes('style'),
+			JSON.stringify(watched && { targetIsFrame: watched.target === frame, options: watched.options }));
+
+		// 模拟拖到 350：改 grid 再踹一次观察回调
+		frame.style.gridTemplateColumns = '350px minmax(400px, 1fr) 0px';
+		watched && watched.observer.callback();
+		equal('侧栏宽度: DOM 兜底写入 storage', storage.get(KEY), '350');
+
+		// 同值不重复写
+		storage.set(KEY, '999');
+		frame.style.gridTemplateColumns = '350px minmax(400px, 1fr) 0px';
+		watched && watched.observer.callback();
+		equal('侧栏宽度: DOM 兜底同值不重复写', storage.get(KEY), '999');
+
+		// 收起（rail 56）→ 重开到默认 280：恢复已存宽度
+		storage.set(KEY, '350');
+		frame.style.gridTemplateColumns = '56px minmax(400px, 1fr) 0px';
+		watched && watched.observer.callback();
+		frame.style.gridTemplateColumns = '280px minmax(400px, 1fr) 0px';
+		watched && watched.observer.callback();
+		check('侧栏宽度: DOM 兜底重开恢复 saved',
+			calls.some((c) => c[0] === 'set' && c[1] === 350),
+			JSON.stringify(calls));
+
+		handle.dispose();
+		check('侧栏宽度: dispose 断开 DOM 观察', watched !== undefined && watched.observer.disconnected === true);
+		frame.remove();
+		storage.delete(KEY);
 	}
 
 	// hook: 直接提供 layout.panels，应立即 hook 并恢复已保存宽度

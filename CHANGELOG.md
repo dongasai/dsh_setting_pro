@@ -13,11 +13,36 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 479）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 已知的两处漂移：① 探针项数（现 540）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
 > 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
 > （2026-10-18 用户指定，探针已把这两个值钉住）。
 
 ## 变更记录 (Changelog)
+
+- `2026-12-09T03:30:00+0800` · **修复（左侧栏）：宽度持久化在真机上不生效 —— `ctx.layout` 抛错吃掉了 `ctx.get` 兜底**
+  （用户报两次：先「没有效果啊」，再「我拖动宽了,刷新就恢复原始宽度了,期望刷新后不变」）。
+  上一条 0.13.0 的实现（探针 507 项全绿）在真机上**一次都没写盘**：浏览器里
+  `localStorage.getItem('dsh.setting-pro.sidebarWidth')` 恒为 `null`。
+  根因（读 `@deepseek-ai/cordis/lib/index.js` + 真机复现）：`ctx.layout` 在 `layout` **不在本插件
+  `inject` 里**时是**抛错**（`cannot get property "layout" without inject`），而代码写成
+  `layout = ctx.layout || (typeof ctx.get === 'function' ? ctx.get('layout') : null)` ——
+  抛错直接跳进 `catch`，**`ctx.get('layout')` 根本轮不到执行**，于是 200ms × 50 次的轮询也永远拿不到
+  layout service，hook 一次都没挂上。探针当时用假 ctx 直接给了 `layout` 属性，**测不出这一层**。
+  修复（纯 client.js + manifest 声明，无 Host/路由改动）：
+  ① `inject` 加 `layout`（`['slots', 'locale', 'layout']`），`package.json` 的 `dsh.client.inject` 加
+  `@deepseek-ai/dsh-client-ui-layout`，让 cordis 等服务就绪、也保证包先到达；
+  ② `ctx.layout` 与 `ctx.get('layout')` 各包一个 `try`，互不吞错；
+  ③ **恢复只依赖「调用 `setSidebar`」**，不依赖改写；包装 `panels.setSidebar/toggleSidebar` 时
+  try + 赋值后校验 + 失败回滚（bound actions 可能是只读对象），包装不上就退回 **DOM 观察**
+  （`MutationObserver` 盯 frame 的 `grid-template-columns`，拖拽改的就是它 —— 写盘不需要任何私有 API），
+  收起重开时若回到默认 280 再 `setSidebar(saved)`；④ 加只读诊断入口 `window.__dsproSidebar`
+  （`hooked` / `mode` / `reason` / `saved` / `retries`），真机上直接看得到「挂没挂上、为什么没挂上」。
+  探针 529 → **540 项**：假 ctx 让 `ctx.layout` 抛错、只有 `ctx.get` 能拿到服务（回归原 bug）、
+  只读 actions 无 frame（记原因不抛）/ 有 frame（domMode、grid 变化写盘、同值不重复写、
+  收起重开恢复、dispose 断开 observer）。
+  只改 `client.js` / `package.json` / `probe.mjs`（及文档）→ **刷新页面**即生效。
+  发布为 **0.13.4**（tag `0.13.4`）：`package.json` 0.13.3 → 0.13.4，README 版本表 / git 源安装示例 /
+  「当前 tag」行、AGENTS 结构图与版本阶梯 / 约束 32 同步。
 
 - `2026-12-05T16:40:00+0800` · **修复（更新通道）：选了通道却「看着像没保存」—— 存下来的值必须始终显示得出来**
   （用户报：「更新通道」下拉改完无法保存）。先复现：写盘与读回**都是对的**
