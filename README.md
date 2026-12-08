@@ -196,7 +196,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入）、左侧栏宽度持久化（hook `ctx.layout.panels`，只读时退 DOM 观察） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch：只 `insert` 一行 `id: setting-pro` |
 | [package.json](package.json) | manifest：`dsh.bundle.patch` 指向 patch；`dsh.client` 声明 `platform/immediately/inject` |
-| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**540 项**，不出网、不写真实状态文件 |
+| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**549 项**，不出网、不写真实状态文件 |
 | [README.md](README.md) / [IMPLEMENTATION.md](IMPLEMENTATION.md) / [AGENTS.md](AGENTS.md) | 怎么用 / 为什么 / 给 agent 的约束 |
 
 **Host 半边注入的服务**（`index.js`）：`webServer`（挂路由）、`connection`（信任围栏）、
@@ -301,7 +301,7 @@ curl -s -X POST -H 'content-type: application/json' \
 ### 命令行能覆盖的部分
 
 ```bash
-# 0) 静态回归探针：540 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
+# 0) 静态回归探针：549 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
 #    机器名与开关的清洗存取（假 fs，不碰 ~/.dsh）/ 组件渲染 / 品牌区顶替与 DOM 兜底 /
 #    浏览器 tab 标题顶替 / 设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
 #    空基准不判更新）/ 模型格（三段拼法、id 退路、开关落盘、挂不上时不冒异常）/
@@ -456,7 +456,7 @@ DSH 版本四条：
 | --- | --- |
 | [index.js](index.js) | Host 半边（1514 行） |
 | [client.js](client.js) | 浏览器半边（3438 行） |
-| [probe.mjs](probe.mjs) | 静态回归探针（540 项） |
+| [probe.mjs](probe.mjs) | 静态回归探针（549 项） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 为什么这么实现 |
 | [AGENTS.md](AGENTS.md) | 给 agent 的约束（32 条硬性约束、改动连带项） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（逐条原始记录，含当时写错的数字与被推翻的结论） |

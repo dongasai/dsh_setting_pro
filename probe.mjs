@@ -2738,6 +2738,12 @@ for (const [route, name] of [[ROUTE_AGENT_TOOLS, 'agent-tools'], [ROUTE_MACHINE,
 	equal('侧栏宽度: clamp 上限', probe.clampSidebarWidth(999), 420);
 	equal('侧栏宽度: clamp 非数字返回 null', probe.clampSidebarWidth('abc'), null);
 	equal('侧栏宽度: clamp NaN 返回 null', probe.clampSidebarWidth(NaN), null);
+	// Number(null) 是 0 —— 以前会被夹成 264，于是「没有已存宽度」被当成「已存 264」并真的恢复成 264。
+	equal('侧栏宽度: clamp null 返回 null（不被夹成 264）', probe.clampSidebarWidth(null), null);
+	equal('侧栏宽度: clamp undefined 返回 null', probe.clampSidebarWidth(undefined), null);
+	equal('侧栏宽度: clamp 空串返回 null', probe.clampSidebarWidth(''), null);
+	equal('侧栏宽度: clamp 布尔返回 null', probe.clampSidebarWidth(true), null);
+	equal('侧栏宽度: clamp 数字字符串照常解析', probe.clampSidebarWidth('330'), 330);
 
 	// read/write
 	equal('侧栏宽度: 无存储时 read 返回 null', probe.readSidebarWidth(), null);
@@ -2922,6 +2928,17 @@ for (const [route, name] of [[ROUTE_AGENT_TOOLS, 'agent-tools'], [ROUTE_MACHINE,
 		frame.remove();
 	}
 
+	// 没有已存宽度时**不许**恢复：否则会把官方默认的 280 改掉（null → 264 那条坑的现场）
+	{
+		storage.delete(KEY);
+		const calls = [];
+		const panels = { setSidebar(px) { calls.push(px); }, toggleSidebar() {} };
+		const handle = probe.startSidebarWidthPersistence({ layout: { panels }, get() { return null; } });
+		check('侧栏宽度: 无已存宽度时不恢复（不动官方默认）',
+			calls.length === 0 && handle.state.restored === false, JSON.stringify(calls));
+		handle.dispose();
+	}
+
 	// dispose 恢复原方法
 	{
 		storage.delete(KEY);
@@ -2933,6 +2950,42 @@ for (const [route, name] of [[ROUTE_AGENT_TOOLS, 'agent-tools'], [ROUTE_MACHINE,
 		handle.dispose();
 		check('侧栏宽度: dispose 恢复 setSidebar', panels.setSidebar === origSet);
 		check('侧栏宽度: dispose 恢复 toggleSidebar', panels.toggleSidebar === origToggle);
+	}
+
+	// 双保险：包装成功**也**挂 DOM 观察（官方渲染万一用的不是被改写的这个对象，
+	// storage 还得多一条路）；但已存同值时不重复写盘。
+	{
+		storage.delete(KEY);
+		const calls = [];
+		const panels = {
+			setSidebar(px) { calls.push(['set', px]); },
+			toggleSidebar() { calls.push(['toggle']); }
+		};
+		const frame = globalThis.document.createElement('div');
+		frame.style.gridTemplateColumns = '280px minmax(400px, 1fr) 0px';
+		const bottom = globalThis.document.createElement('div');
+		bottom.setAttribute('data-shell-bottom', 'true');
+		frame.appendChild(bottom);
+		const host = globalThis.document.body || globalThis.document.documentElement;
+		host.appendChild(frame);
+
+		const handle = probe.startSidebarWidthPersistence({ layout: { panels }, get() { return null; } });
+		check('侧栏宽度: hook 成功时也挂 DOM 观察（双保险）',
+			handle.state.hooked === true && handle.state.domMode === true && handle.state.mode === 'hooks',
+			JSON.stringify(handle.state));
+		const watched = observedTargets.at(-1);
+		// 拖拽走的是包装后的 setSidebar → storage 已写 330
+		panels.setSidebar(330);
+		equal('侧栏宽度: hooks 路径写入 storage', storage.get(KEY), '330');
+		// 官方渲染跟着改成 330（值相同）→ 观察者不得再写一遍
+		storage.set(KEY, '写脏了');
+		frame.style.gridTemplateColumns = '330px minmax(400px, 1fr) 0px';
+		watched && watched.observer.callback();
+		equal('侧栏宽度: 观察者跳过已存同值（不双写）', storage.get(KEY), '写脏了');
+		storage.set(KEY, '330');
+		handle.dispose();
+		frame.remove();
+		storage.delete(KEY);
 	}
 
 	storage.delete(KEY);

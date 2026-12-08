@@ -891,7 +891,11 @@ window.__ModuleLoader__.load({
 		}
 
 		function clampSidebarWidth(value) {
-			const number = Number(value);
+			// ⚠️ 不能直接 `Number(value)`：`Number(null)` 是 0，会被夹成 264 —— 于是「没有已存宽度」
+			// 被当成「已存 264」并真的去恢复，刷新一次侧栏就变成 264（2026-12-09 写双保险用例时发现）。
+			const number = typeof value === 'number' ? value
+				: typeof value === 'string' && value.trim() !== '' ? Number(value)
+					: NaN;
 			if (!Number.isFinite(number)) return null;
 			const rounded = Math.round(number);
 			if (rounded < SIDEBAR_WIDTH_MIN || rounded > SIDEBAR_WIDTH_MAX) {
@@ -3120,7 +3124,7 @@ window.__ModuleLoader__.load({
 			 * @returns 是否成功开始观察。
 			 */
 			const startDomWatch = (panels) => {
-				if (state.domMode === true || state.hooked || state.disposed) return true;
+				if (state.domMode === true || state.disposed) return true;
 				if (typeof MutationObserver !== 'function') return false;
 				const bottom = document.querySelector('[data-shell-bottom]');
 				const frame = bottom ? bottom.parentElement : null;
@@ -3147,6 +3151,11 @@ window.__ModuleLoader__.load({
 						return;
 					}
 					domWatch.collapsed = false;
+					// 已经存了同一个宽度（hooks 那条路刚写过的）就不重复写：双保险不等于双写盘。
+					if (width === state.saved) {
+						domWatch.last = width;
+						return;
+					}
 					// 默认宽度不算「用户拖出的首选宽度」；同值不重复写。
 					if (width === SIDEBAR_WIDTH_DEFAULT || width === domWatch.last) return;
 					domWatch.last = width;
@@ -3156,7 +3165,8 @@ window.__ModuleLoader__.load({
 				domWatch.observer = new MutationObserver(sync);
 				domWatch.observer.observe(frame, { attributes: true, attributeFilter: ['style'] });
 				state.domMode = true;
-				state.mode = 'dom';
+				// hooks 成功时那才是主路，别把 mode 打成 'dom'（诊断要能看出到底走的哪条）。
+				if (!state.hooked) state.mode = 'dom';
 				// 基线：先记下当前宽度，免得把「还没动的默认宽度」当成一次拖拽。
 				domWatch.last = readFrameSidebarWidth();
 				return true;
@@ -3251,7 +3261,12 @@ window.__ModuleLoader__.load({
 				}
 				// 恢复只依赖「调用」，不依赖「改写」——所以先恢复，再尝试包装。
 				restore(panels);
-				if (hookPanels(panels)) return true;
+				if (hookPanels(panels)) {
+					// 包装成功也顺手挂观察：万一官方渲染用的不是被我们改写的这个对象
+					// （bound actions 可能被拷贝/重新绑定），storage 至少还有一条路能落盘。
+					startDomWatch(panels);
+					return true;
+				}
 				// 包装不上（bound actions 只读）→ 退回 DOM 观察，拖拽照样落盘。
 				if (startDomWatch(panels)) return true;
 				if (!state.reason) state.reason = 'layout.panels actions are read-only and no frame to observe';

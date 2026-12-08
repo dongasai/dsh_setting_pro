@@ -13,7 +13,7 @@
 >
 > ⚠️ 条目里的**现场数字**（探针项数、行数、路由数、字典键数、字号）都是**当时**的快照，
 > 后续改动过的以代码与 `node probe.mjs` 当前输出为准，**别照着旧条目改代码**。
-> 已知的两处漂移：① 探针项数（现 540）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
+> 已知的两处漂移：① 探针项数（现 549）；② 机器名字号 —— 0.5.0/0.6.0 那两条写的 `16px`
 > 是当时的值，现在 `.dspro_brandName` 是 **20px/600 + 行高 24px**
 > （2026-10-18 用户指定，探针已把这两个值钉住）。
 
@@ -37,9 +37,14 @@
   （`MutationObserver` 盯 frame 的 `grid-template-columns`，拖拽改的就是它 —— 写盘不需要任何私有 API），
   收起重开时若回到默认 280 再 `setSidebar(saved)`；④ 加只读诊断入口 `window.__dsproSidebar`
   （`hooked` / `mode` / `reason` / `saved` / `retries`），真机上直接看得到「挂没挂上、为什么没挂上」。
-  探针 529 → **540 项**：假 ctx 让 `ctx.layout` 抛错、只有 `ctx.get` 能拿到服务（回归原 bug）、
+  另外补了一个同源的坑：`clampSidebarWidth(null)` 以前走 `Number(null) = 0` 被夹成 **264**，
+  于是「没有已存宽度」被当成「已存 264」并真的恢复 —— 刷新一次侧栏就从 280 变 264。
+  现在非 number 且非「干净的数字字符串」一律返回 `null`，并钉住「无已存宽度时不许调 `setSidebar`」。
+  包装成功时也顺手挂上 `MutationObserver`（**双保险**，靠 `width === state.saved` 早退不双写盘）。
+  探针 529 → **549 项**：假 ctx 让 `ctx.layout` 抛错、只有 `ctx.get` 能拿到服务（回归原 bug）、
   只读 actions 无 frame（记原因不抛）/ 有 frame（domMode、grid 变化写盘、同值不重复写、
-  收起重开恢复、dispose 断开 observer）。
+  收起重开恢复、dispose 断开 observer）、hooks+观察双保险不双写、`clamp(null/undefined/'') → null`、
+  无已存宽度时不恢复。
   只改 `client.js` / `package.json` / `probe.mjs`（及文档）→ **刷新页面**即生效。
   发布为 **0.13.4**（tag `0.13.4`）：`package.json` 0.13.3 → 0.13.4，README 版本表 / git 源安装示例 /
   「当前 tag」行、AGENTS 结构图与版本阶梯 / 约束 32 同步。

@@ -494,4 +494,4 @@ observer/interval，探针得能主动踹一脚）；`dispose()` 撤按钮组、
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（原始记录照搬；新增条目写这里，不往 AGENTS 那节堆） |
 | [index.js](index.js) | Host 半边：7 条路由 + 3 个工具（带网关注册/注销）+ 重启引擎 + 版本检查 + 状态文件存取 |
 | [client.js](client.js) | 浏览器半边：CSS 覆盖、设置页（三分区）、品牌区顶替、DOM 兜底、排程徽标、那一行的模型格、更新通道与 logo 箭头、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入，定位滚到树容器正中） |
-| [probe.mjs](probe.mjs) | 静态回归探针（540 项，不出网、不写真实状态文件） |
+| [probe.mjs](probe.mjs) | 静态回归探针（549 项，不出网、不写真实状态文件） |
