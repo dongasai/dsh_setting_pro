@@ -2749,30 +2749,42 @@ window.__ModuleLoader__.load({
 			/** 定位轮次令牌：树在异步轮次中途被卸载/换成搜索结果态，旧轮次立刻停手。 */
 			let locateToken = 0;
 
-			/** 分组行图标上的「含当前会话」标记（`*_folderActive`）：只看直接子节点，
-			 *  不用 querySelector 是为了避免匹到嵌套行的标记。 */
+			/** 分组行图标上的「含当前会话」标记（`*folderActive*`）：只看直接子节点，
+			 *  不用 querySelector 是为了避免匹到嵌套行的标记。
+			 *  ⚠️ 这里不写死前导下划线：不同 CSS Modules 管线的哈希形状不一样，宽松匹配
+			 *  `folderActive` 仍然足够具体（不会命中别的类名）。 */
 			const isMarked = (row) => {
 				for (const child of row.children) {
-					if (String(child.className).includes('_folderActive')) return true;
+					if (String(child.className).includes('folderActive')) return true;
 				}
 				return false;
 			};
 			const isExpanded = (row) => row.getAttribute('aria-expanded') === 'true';
 
-			/** 按文档序收集所有带 data-row-key 的行及其层级深度（用于定位兜底判「子分组」）。 */
+			/** 按文档序收集所有带 data-row-key 的行及其层级深度（用于定位兜底判「子分组」）。
+			 *  深度优先用行的 padding-left（真实 DSH 树是扁平 DOM，缩进靠 padding 表达）；
+			 *  读不到 padding 时退回 DOM 嵌套深度（假 DOM / 旧结构）。 */
 			const collectRows = (root) => {
-				const out = [];
-				const walk = (node, depth, counted) => {
+				const raw = [];
+				const walk = (node, domDepth, counted) => {
 					const key = node.getAttribute('data-row-key');
-					const nextDepth = counted ? depth + 1 : depth;
+					const nextDepth = counted ? domDepth + 1 : domDepth;
 					const kids = node.children;
 					for (let i = 0; i < kids.length; i += 1) walk(kids[i], nextDepth, key !== null && key !== '');
 					if (key !== null && key !== '' && String(key).startsWith('workspace:')) {
-						out.push({ row: node, key: String(key), depth });
+						let pad = NaN;
+						try { pad = parseFloat(window.getComputedStyle(node).paddingLeft); } catch { /* ignore */ }
+						raw.push({ row: node, key: String(key), domDepth, pad });
 					}
 				};
 				for (const child of root.children) walk(child, 0, false);
-				return out;
+				const pads = raw.map((entry) => entry.pad).filter((value) => Number.isFinite(value));
+				const usePad = pads.length === raw.length && pads.length > 0 && new Set(pads).size > 1;
+				if (usePad) {
+					const levels = [...new Set(pads)].sort((a, b) => a - b);
+					return raw.map((entry) => ({ row: entry.row, key: entry.key, depth: levels.indexOf(entry.pad) }));
+				}
+				return raw.map((entry) => ({ row: entry.row, key: entry.key, depth: entry.domDepth }));
 			};
 
 			/** 锚点：`_searchSlot` 只在宽屏树的分区头里出现（rail 模式没有 → 静默不画）。 */
@@ -2990,12 +3002,49 @@ window.__ModuleLoader__.load({
 					for (let index = 0; index < groups.length; index += 1) {
 						if (isMarked(groups[index].row)) deepest = index;
 					}
-					if (deepest === -1) return; // 无当前会话痕迹：静默停手
+					if (deepest === -1) {
+						// ④ 无任何 active 标记：官方对「折叠且直接包含当前会话」的分组不给
+						//    folderActive（active = descendant || (expanded && containsCurrent)，
+						//    折叠时 containsCurrent 也不算）。这就是“点了没效果”的现场：
+						//    会话行没渲染、标记也没渲染，旧逻辑直接静默停手。
+						//    退路：逐轮展开一个折叠分组，等会话行/标记露出来再由 ①②③ 接手。
+						for (const entry of groups) {
+							if (!isExpanded(entry.row)) {
+								entry.row.click();
+								window.setTimeout(step, TREE_ROUND_MS);
+								return;
+							}
+						}
+						return; // 全展开了还没有会话行 → 真没有当前会话
+					}
 					const baseDepth = groups[deepest].depth;
+					// 优先展开带标记的直接子分组（有把握的路径）。
+					for (let index = deepest + 1; index < groups.length; index += 1) {
+						const entry = groups[index];
+						if (entry.depth <= baseDepth) break; // 出了最深祖先的子树
+						if (entry.depth === baseDepth + 1 && !isExpanded(entry.row) && isMarked(entry.row)) {
+							entry.row.click();
+							window.setTimeout(step, TREE_ROUND_MS);
+							return;
+						}
+					}
+					// 没有带标记的直接子分组：目标可能是“折叠 + 直接包含当前会话”的子分组，
+					// 它同样没有 folderActive。逐轮试探性展开一个未展开的直接子分组，下一轮
+					// 要么命中会话行，要么露出标记；试错的分组留在展开态（比“没效果”好）。
 					for (let index = deepest + 1; index < groups.length; index += 1) {
 						const entry = groups[index];
 						if (entry.depth <= baseDepth) break; // 出了最深祖先的子树
 						if (entry.depth === baseDepth + 1 && !isExpanded(entry.row)) {
+							entry.row.click();
+							window.setTimeout(step, TREE_ROUND_MS);
+							return;
+						}
+					}
+					// 兜底：直接子分组都展开了仍没命中，子树更深处可能还有无标记折叠组。
+					for (let index = deepest + 1; index < groups.length; index += 1) {
+						const entry = groups[index];
+						if (entry.depth <= baseDepth) break;
+						if (!isExpanded(entry.row)) {
 							entry.row.click();
 							window.setTimeout(step, TREE_ROUND_MS);
 							return;
@@ -3052,6 +3101,16 @@ window.__ModuleLoader__.load({
 			}
 			domTimer = window.setInterval(sync, TREE_DOM_POLL_MS);
 
+			// 排查入口：真机上“点了没效果”时看这里（有没有 toolbar / root / 选中行）。
+			if (typeof window !== 'undefined') {
+				window.__dsproTree = {
+					sync,
+					locate() { const root = treeRootOf(); if (root) locateCurrent(root); },
+					get toolbar() { return toolbar; },
+					get root() { return treeRootOf(); }
+				};
+			}
+
 			return {
 				dispose() {
 					locateToken += 1; // 作废在途的异步展开轮次
@@ -3060,6 +3119,9 @@ window.__ModuleLoader__.load({
 					if (syncTimer !== null) window.clearTimeout(syncTimer);
 					if (flashTimer !== null) window.clearTimeout(flashTimer);
 					removeToolbar();
+					if (typeof window !== 'undefined' && window.__dsproTree && window.__dsproTree.sync === sync) {
+						delete window.__dsproTree;
+					}
 				}
 			};
 		}

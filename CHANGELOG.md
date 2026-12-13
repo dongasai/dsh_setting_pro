@@ -19,6 +19,21 @@
 
 ## 变更记录 (Changelog)
 
+- `2026-12-13T09:50:00+08:00` · **修复（工作区树）：定位当前会话在扁平树/无标记场景下点了没效果**
+  （用户报：「定位当前会话 ,我点击没效果 ,比如现在点击就没效果」；live 页面实测定位）。
+  现场根因有两层：① 真实 DSH 工作区树是**扁平 DOM**（`role="tree"` 列表里每个 workspace 行同级包一层 span），
+  层级靠 `padding-left` 表示而不是 DOM 嵌套；旧 `collectRows` 按 DOM 嵌套算深度，46 个组全算成 depth 0，
+  step 3 找到带 `folderActive` 的祖先后要找 `depth+1` 直接子组，下一项仍是 depth 0 于是直接 `break` 退出。
+  ② 目标分组（`dsh_setting_pro`）折叠且“直接包含当前会话”，官方规则
+  `active = containsCurrentDescendant || (group.expanded && group.containsCurrent)` 让它**没有** `folderActive`；
+  当前会话行也没渲染，旧逻辑“无选中行 + 无标记”就静默停手。
+  修复（[client.js](client.js)）：`collectRows` 优先按 `padding-left` 排名算逻辑深度（读不到再退回 DOM 嵌套深度）；
+  `isMarked` 放宽为包含 `folderActive`；step 3 在有标记祖先但直接子组无标记时，逐轮试探展开一个未展开的直接子组
+  （命中会话/露出标记即停；副作用是可能先展开同级无关折叠组），并兜底展开子树更深处折叠组；step 4 保留无标记全局盲展兜底。
+  暴露 `window.__dsproTree`（`sync/locate/toolbar/root`）便于排查。
+  探针 549 → **551 项**（新增“折叠直含当前会话但无 `folderActive`”回归）。
+  发布为 **0.13.5**（tag `0.13.5`）。
+
 - `2026-12-09T03:30:00+0800` · **修复（左侧栏）：宽度持久化在真机上不生效 —— `ctx.layout` 抛错吃掉了 `ctx.get` 兜底**
   （用户报两次：先「没有效果啊」，再「我拖动宽了,刷新就恢复原始宽度了,期望刷新后不变」）。
   上一条 0.13.0 的实现（探针 507 项全绿）在真机上**一次都没写盘**：浏览器里

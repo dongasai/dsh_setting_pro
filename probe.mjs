@@ -1884,6 +1884,30 @@ for (const disposer of clientDisposers) disposer();
 }
 
 {
+	// 场景六c：折叠分组“直接包含当前会话”但没有 folderActive 标记 —— 这就是用户
+	// 实测“点了没效果”的根因。官方规则：active = descendant || (expanded && containsCurrent)，
+	// 所以“折叠 + 直接包含当前会话”时标记不渲染；旧逻辑看到没标记就静默停手。
+	const oldRoot6c = treeDocument.body.children.find((child) => String(child.className) === 'Bh_root');
+	if (oldRoot6c !== undefined) oldRoot6c.remove();
+	const expanded6c = new Map([['', false]]);
+	const tree6c = treeDocument.__buildWorkspaceTree({
+		expanded: expanded6c,
+		marked: new Set(), // 没有 folderActive 标记（官方折叠直含当前会话就是这样）
+		sessions: new Map([['', ['s9']]]),
+		currentSession: 's9'
+	});
+	treeModule.probe.tree.sync();
+	const toolbar6c = tree6c.header.querySelector('[class*="_treeToolbar"]');
+	toolbar6c.querySelectorAll('button')[1].click();
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	check('树定位: 无 folderActive 标记时也会展开折叠分组',
+		tree6c.log.some((entry) => entry.key === '' && entry.next === true));
+	const hit6c = tree6c.root.querySelector('[data-row-key="session:s9"]');
+	check('树定位: 无标记场景下最终命中当前会话行',
+		hit6c !== null && hit6c.getAttribute('aria-selected') === 'true');
+}
+
+{
 	// 场景六b：定位要把当前会话滚到树容器的**垂直正中**，不是「刚好露出来」。
 	//
 	// 回归背景（2026-11-12 用户报「定位当前会话，定位到树的中间位置，目前是最底部/最顶部」）：
