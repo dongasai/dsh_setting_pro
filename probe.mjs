@@ -488,6 +488,20 @@ equal('信任围栏: requestRejection 非 undefined 时直接拒绝', rejectedRe
 equal('信任围栏: 拒绝时不给正文', rejectedRes.body, '');
 for (const disposer of rejectedFake.disposers) disposer();
 
+// DSH 0.2.2-rc.2 / 0.3.x 移除了 connection.requestRejection，改由 webServer 的 auth 策略准入。
+// 这时代码必须跳过手工围栏（否则 TypeError 被 webServer 兜成 400，设置页全部失灵），
+// 并且每条路由都要显式声明 auth: 'required'（默认也是 required，显式写出来防止宿主默认值变化）。
+const modernFake = fakeHostCtx();
+modernFake.ctx.connection = {};
+apply(modernFake.ctx);
+const modernRes = await callRoute(modernFake.routes, ROUTE_STATUS);
+equal('信任围栏(0.3+): connection 无 requestRejection 时不再手拒', modernRes.statusCode, 200);
+equal('信任围栏(0.3+): 状态仍能正常返回', JSON.parse(modernRes.body).agentTools, true);
+deepEqual('信任围栏(0.3+): 七条路由都显式声明 auth: required',
+	[...modernFake.routes.values()].map((route) => route.auth),
+	['required', 'required', 'required', 'required', 'required', 'required', 'required']);
+for (const disposer of modernFake.disposers) disposer();
+
 const wrongMethod = await callRoute(fake.routes, ROUTE_STATUS, { method: 'POST' });
 equal('route status: 非 GET → 405', wrongMethod.statusCode, 405);
 

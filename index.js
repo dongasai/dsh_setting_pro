@@ -1041,9 +1041,25 @@ export function createRestartControl(ctx, options = {}) {
 
 // #region HTTP 路由
 
-/** 信任围栏：与 dsh_editor 同款，官方 Connection 服务负责可信 Host/Origin 与浏览器认证。 */
+/**
+ * 信任围栏（兼容两代宿主）：
+ * - DSH 0.2.x 及更早：Connection 暴露 `requestRejection(req)`，由本插件手工拒绝不可信请求；
+ * - DSH 0.2.2-rc.2 / 0.3.x 起：该 API 已移除，准入改由 `webServer` 按路由的 `auth` 策略完成
+ *   （本插件每条路由都显式声明 `auth: 'required'`，默认也是 required），处理函数只在准入通过后被调用。
+ *   此时不能再手工拒绝：`ctx.connection.requestRejection` 不存在，调用会抛错并把所有请求打成
+ *   webServer 兜底的 400（2026-12-16 本机 DSH 0.3.0-rc.2 实测）。
+ */
 function rejected(ctx, req, res) {
-	const rejection = ctx.connection.requestRejection(req);
+	const connection = ctx.connection;
+	const requestRejection = connection?.requestRejection;
+	if (typeof requestRejection !== 'function') return false;
+	let rejection;
+	try {
+		rejection = requestRejection.call(connection, req);
+	} catch {
+		// 老宿主上的异常也按不可信处理，绝不放过请求。
+		rejection = 403;
+	}
 	if (rejection === undefined) return false;
 	res.statusCode = rejection;
 	res.end();
@@ -1120,6 +1136,7 @@ function methodIs(req, method) {
 export function registerRoutes(ctx, control, versionChecker) {
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_STATUS,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;
@@ -1133,6 +1150,7 @@ export function registerRoutes(ctx, control, versionChecker) {
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_RESTART,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;
@@ -1153,6 +1171,7 @@ export function registerRoutes(ctx, control, versionChecker) {
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_SCHEDULE,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;
@@ -1172,6 +1191,7 @@ export function registerRoutes(ctx, control, versionChecker) {
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_CANCEL,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;
@@ -1191,6 +1211,7 @@ export function registerRoutes(ctx, control, versionChecker) {
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_VERSION,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;
@@ -1220,6 +1241,7 @@ export function registerRoutes(ctx, control, versionChecker) {
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_AGENT_TOOLS,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;
@@ -1262,6 +1284,7 @@ export function registerRoutes(ctx, control, versionChecker) {
 
 	ctx.effect(() => ctx.webServer.register({
 		kind: 'exact',
+		auth: 'required',
 		path: ROUTE_MACHINE,
 		handler: async (req, res) => {
 			if (rejected(ctx, req, res)) return;

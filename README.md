@@ -104,7 +104,7 @@ dsh plugin --profile web add 'github:dongasai/dsh_setting_pro#0.13.5'   # 当前
 #    agent 沙箱里 ~/.dsh 只读，会报 EROFS）
 dsh --profile web --dump-config | grep -A2 setting-pro
 
-# b) 路由是否已注册（未带认证时：已注册 → 403 JSON；未注册 → 200 text/html 的 SPA 兜底页）
+# b) 路由是否已注册（未带认证时：已注册 → 401 unauthorized〔老宿主 403〕；未注册 → 200 text/html 的 SPA 兜底页）
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/setting-pro/status
 ```
 
@@ -196,10 +196,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入）、左侧栏宽度持久化（hook `ctx.layout.panels`，只读时退 DOM 观察） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch：只 `insert` 一行 `id: setting-pro` |
 | [package.json](package.json) | manifest：`dsh.bundle.patch` 指向 patch；`dsh.client` 声明 `platform/immediately/inject` |
-| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**551 项**，不出网、不写真实状态文件 |
+| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**554 项**，不出网、不写真实状态文件 |
 | [README.md](README.md) / [IMPLEMENTATION.md](IMPLEMENTATION.md) / [AGENTS.md](AGENTS.md) | 怎么用 / 为什么 / 给 agent 的约束 |
 
-**Host 半边注入的服务**（`index.js`）：`webServer`（挂路由）、`connection`（信任围栏）、
+**Host 半边注入的服务**（`index.js`）：`webServer`（挂路由与准入）、`connection`（老宿主的手工信任围栏；0.2.2-rc.2 起准入由 webServer 的 `auth` 策略完成）、
 `agents`（空闲判定，读 `ctx.agents.list()` 的 `status`）、`tools`（注册工具）。
 **浏览器半边注入**（`client.js`）：`slots`、`locale`、`layout`（官方布局服务，侧栏宽度的读写都靠它，见约束 32）。
 **客户端依赖声明**（`package.json` 的 `dsh.client.inject`）：`@deepseek-ai/dsh-client-ui-settings-general`、
@@ -221,8 +221,8 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 
 ## 线上协议
 
-7 条精确路由，全部过官方 **Connection 信任围栏**（`ctx.connection.requestRejection`：可信 Host/Origin 检查 +
-浏览器认证），**只发 JSON、只收 `application/json`**。
+7 条精确路由，全部显式声明 **`auth: 'required'`**（DSH 0.2.2-rc.2 起由 WebServer 做可信 Host/Origin 检查 + 凭据认证；
+更老宿主由插件调用 `ctx.connection.requestRejection` 兜底），**只发 JSON、只收 `application/json`**。
 
 | 路由 | 方法 | 请求 | 应答 |
 | --- | --- | --- | --- |
@@ -245,7 +245,7 @@ curl -s -X POST -H 'content-type: application/json' \
 **本地错误码（9 个）**：`busy`、`unsupported-host`、`spawn-failed`、`write-failed`、`version-check-failed`、
 `bad-request`、`method-not-allowed`、`unsupported-media-type`、`body-too-large`。
 
-**HTTP 状态**：`401`/`403` 来自信任围栏（未认证 / 不可信来源）；`405` 方法不对；`400` 非 JSON、坏 JSON、
+**HTTP 状态**：`401`/`403` 来自路由准入（未认证 / 不可信来源；新宿主未认证回 `401`，老宿主可能回 `403`）；`405` 方法不对；`400` 非 JSON、坏 JSON、
 `name` 不是字符串；`413` 请求体超 64KB；`409` 忙且未 `force`；`500` 写入或 spawn 失败；
 `501` 宿主不支持（不是 systemd 服务，或 cgroup 叶子不是 `.service`）。
 
@@ -254,7 +254,7 @@ curl -s -X POST -H 'content-type: application/json' \
 
 ## 安全模型
 
-- **所有路由都过官方信任围栏**，且只接受 `application/json`（跨源要预检，等于多一道闸）。
+- **所有路由都声明 `auth: 'required'`**（准入由 WebServer/Connection 负责），且只接受 `application/json`（跨源要预检，等于多一道闸）。
 - **机器名字只走 `textContent`**，用户输入绝不进 `innerHTML`；Host 侧先剥控制字符/换行、折叠空白、截断 64 字。
 - **状态文件原子写**（临时文件 + rename），保留同文件里的其它键；读失败不覆盖文件。
 - **不做猜测性降级**：宿主判不出是不是 systemd 服务时明确报 `unsupported-host`，不尝试自我重启。
@@ -301,7 +301,7 @@ curl -s -X POST -H 'content-type: application/json' \
 ### 命令行能覆盖的部分
 
 ```bash
-# 0) 静态回归探针：551 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
+# 0) 静态回归探针：554 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
 #    机器名与开关的清洗存取（假 fs，不碰 ~/.dsh）/ 组件渲染 / 品牌区顶替与 DOM 兜底 /
 #    浏览器 tab 标题顶替 / 设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
 #    空基准不判更新）/ 模型格（三段拼法、id 退路、开关落盘、挂不上时不冒异常）/
@@ -318,7 +318,7 @@ python3 -c "import yaml;yaml.safe_load(open('cordis.patch.yml'))"
 # 2) 装配（宿主 shell；沙箱内 EROFS）
 dsh --profile web --dump-config | grep -A2 setting-pro
 
-# 3) 路由是否已注册（403 JSON = 已注册；200 text/html = 没注册）
+# 3) 路由是否已注册（401/403 = 已注册；200 text/html = 没注册）
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/setting-pro/status
 ```
 
@@ -454,11 +454,11 @@ DSH 版本四条：
 
 | 文件 | 作用 |
 | --- | --- |
-| [index.js](index.js) | Host 半边（1514 行） |
-| [client.js](client.js) | 浏览器半边（3438 行） |
-| [probe.mjs](probe.mjs) | 静态回归探针（551 项） |
+| [index.js](index.js) | Host 半边（1537 行） |
+| [client.js](client.js) | 浏览器半边（3546 行） |
+| [probe.mjs](probe.mjs) | 静态回归探针（554 项） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 为什么这么实现 |
-| [AGENTS.md](AGENTS.md) | 给 agent 的约束（32 条硬性约束、改动连带项） |
+| [AGENTS.md](AGENTS.md) | 给 agent 的约束（33 条硬性约束、改动连带项） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（逐条原始记录，含当时写错的数字与被推翻的结论） |
 | [.agents/index.json](.agents/index.json) | 仓库扫描索引（模块、覆盖率、缺口、下一步） |
 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | bundle patch 与 manifest |
