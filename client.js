@@ -27,8 +27,8 @@
  * `label` 用 thunk 跟着语言走。页面内容由本插件自绘，版式对齐官方页面：
  * `section(max-width:760px) > h2 + p.intro + rows`。
  *
- * 注：左侧导航的图标由官方 `navIcon(id)` 按 id 硬编码，未知 id 落到默认齿轮图标 ——
- * 那一段没有槽位可换，所以「高级设置」用的是齿轮。
+ * 注：左侧导航图标由官方 `navIcon(id)` 按 id 给默认值，但外壳通过 `settings.section.icon`
+ * 槽位渲染（可按 id 覆盖）。「高级设置」在这里注册了滑块图标，不再跟「通用」共用齿轮。
  *
  * 尺寸偏好存在 `localStorage`（纯浏览器侧观感偏好，不写盘、不进 settings.yaml）。
  */
@@ -1670,6 +1670,31 @@ window.__ModuleLoader__.load({
 				h('div', { key: 'rows', className: 'dspro_rows' }, rows),
 				...lines
 			]);
+		}
+
+		/**
+		 * 高级设置的导航图标（settings.section.icon 槽，id=advanced）。
+		 * 官方 navIcon() 对未知 id 回落到齿轮，和「通用」一样；这里用滑块/调节图标区分。
+		 */
+		function AdvancedSectionIcon({ size }) {
+			const s = typeof size === 'number' && Number.isFinite(size) ? size : 16;
+			return h('svg', {
+				width: s,
+				height: s,
+				viewBox: '0 0 16 16',
+				fill: 'none',
+				xmlns: 'http://www.w3.org/2000/svg',
+				'aria-hidden': 'true'
+			},
+			h('path', {
+				d: 'M2 4h7M11.5 4H14M2 8h2.5M7 8h7M2 12h4.5M9 12h5',
+				stroke: 'currentColor',
+				strokeWidth: '1.2',
+				strokeLinecap: 'round'
+			}),
+			h('circle', { cx: '10.2', cy: '4', r: '1.2', stroke: 'currentColor', strokeWidth: '1.1' }),
+			h('circle', { cx: '5.8', cy: '8', r: '1.2', stroke: 'currentColor', strokeWidth: '1.1' }),
+			h('circle', { cx: '7.8', cy: '12', r: '1.2', stroke: 'currentColor', strokeWidth: '1.1' }));
 		}
 
 		/**
@@ -3455,6 +3480,12 @@ window.__ModuleLoader__.load({
 				modelPillState.mounted = false;
 				modelPillState.reason = error instanceof Error ? error.message : String(error);
 			}
+
+			ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+				name: 'settings.section.icon',
+				id: 'advanced',
+				locale: NS
+			}, AdvancedSectionIcon));
 
 			ctx.slots.inject('settings.section', () => ctx.slots.register({
 				name: 'settings.section',
