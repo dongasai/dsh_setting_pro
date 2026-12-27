@@ -19,6 +19,11 @@
 
 ## 变更记录 (Changelog)
 
+- `2026-12-27T12:00:00+08:00` · **发布（兼容）：DSH 0.4.0-rc.1 的 `engines.dsh` 范围放宽**
+  目标版本 `next=0.4.0-rc.1`（同时继续支持当前运行版 `0.3.0-rc.4`、`latest=0.3.0-rc.5`）。
+  只改 `package.json` 的 `engines.dsh`：`^0.3.0-rc.2` → `>=0.3.0-rc.2 <0.5.0-0`；无行为变更。
+  用 0.4.0-rc.1 的隔离 profile 启动验证通过；探针 554 项、`node --check` 两半通过。
+
 - `2026-12-16T18:55:00+08:00` · **修复（兼容）：DSH 0.3.0-rc.2 下七条路由全部 400，设置页/机器名/重启失灵**
   （用户问「本插件关闭了么」；排查后本插件并未被禁用，profile 与 client 半边都在，`__dsproSidebar` / `__dsproTree` 存在）。
   根因：DSH 0.2.2-rc.2 起 `ctx.connection.requestRejection` 已被移除，准入改由 webServer 按路由 `auth` 策略完成；
