@@ -49,7 +49,7 @@
 
 ```mermaid
 graph TD
-    R["(根) dsh_setting_pro<br/>@dongasai/dsh-setting-pro 0.14.0"]
+    R["(根) dsh_setting_pro<br/>@dongasai/dsh-setting-pro 0.15.0"]
     R --> P["cordis.patch.yml<br/>insert id=setting-pro"]
     R --> M["package.json<br/>dsh.bundle.patch / dsh.client"]
     R --> H["index.js · Host 半边<br/>路由 + 工具 + 重启引擎"]
@@ -496,7 +496,9 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   → 未注册时 SPA 兜底回 `200 text/html`，已注册（未认证）回 `401 unauthorized`（老宿主可能回 `403`）。
   无论哪个都别被 200 骗了。
 - 别把 `--dump-config` 的 EROFS 当 bug 去改 dsh 或 profile：那是沙箱只读，不是仓库问题。
-- 版本认知：`0.14.0`（当前，tag `0.14.0`）= 0.13.6 全部内容 + **兼容 DSH 0.4.0-rc.1：
+- 版本认知：`0.15.0`（当前，tag `0.15.0`）= 0.14.0 全部内容 + **logo 更新箭头按 semver 等级分三档**
+  （z 黄色单箭头 / y 红色单箭头+✳ / x 红色双箭头+✳；Host 在 `newer` 里报 `level`；见约束 34 与 CHANGELOG）。
+  `0.14.0`（tag `0.14.0`）= 0.13.6 全部内容 + **兼容 DSH 0.4.0-rc.1：
   `engines.dsh` 放宽为 `>=0.3.0-rc.2 <0.5.0-0`**（只改声明，行为不变）。
   `0.13.6`（tag `0.13.6`）= 高级设置独立导航图标、`engines.dsh` 放宽为 `^0.3.0-rc.2`。
   `0.13.5`（tag `0.13.5`）= 0.13.4 全部内容 + **定位当前会话在扁平树/无标记场景下失效修复**
@@ -526,16 +528,16 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   `0.3.0` = 重启与最后启动时间；`0.2.0` = 只有尺寸的独立「高级设置」页；
   `0.1.0` = 控制项塞在「通用」里的旧版。README 与探针里 `settings.general.item` 那条断言是相对旧版的。
 - 本仓库已入 git 且有远端：`origin = git@github.com:dongasai/dsh_setting_pro.git`，
-  分支 `main`（已设 upstream），当前 tag `0.14.0`（附注标签，指向 `package.json` 的 `0.14.0`）。
+  分支 `main`（已设 upstream），当前 tag `0.15.0`（附注标签，指向 `package.json` 的 `0.15.0`）。
   ⚠️ 本地还留着一个**未推送**的 `0.13` tag（指向 0.13.0 那个有 bug 的提交）：它从未到过远端，
-  别推、别复用；发版一律用新号（0.13.1 起，当前 0.14.0）。
+  别推、别复用；发版一律用新号（0.13.1 起，当前 0.15.0）。
   `git status` / `git log` 可用。提交信息按上面的中文约定格式；**发版三处一起动**：
   `package.json` 的 `version`、git tag（裸版本号）、本文件与 README 的版本行。
   提醒：首个 tag 是 `0.10`，0.1.0…0.9.0 没有 tag，只是文档里的版本阶梯。
 
 ## 变更记录 (Changelog)
 
-**完整变更史（35 条，从 init-architect 首次生成到当前）在 [CHANGELOG.md](CHANGELOG.md)** ——
+**完整变更史（36 条，从 init-architect 首次生成到当前）在 [CHANGELOG.md](CHANGELOG.md)** ——
 逐条原始记录照搬、不改写，含当时写错的数字与被后续推翻的结论。
 本节只留**最近两条**与**改文档时的连带项**：历史条目里的现场数字（探针项数 / 行数 / 字典键数 / 字号）
 都是当时快照，**别照着旧条目改代码**，一律以代码与 `node probe.mjs` 当前输出为准。
@@ -552,6 +554,11 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 | 新增硬性约束 | **三处**：本文件那条的编号、「改哪一半看哪几条」的编号区间、README 与 IMPLEMENTATION「相关文件」表里「N 条硬性约束」的计数（加约束 28 时漏了后两处） |
 | 发版 | `package.json` 的 `version` + 新 tag + README 版本行 + 本文件版本阶梯 + CHANGELOG 新条目 |
 
+- `2026-12-31T12:34:31+08:00` · **发布（功能）：更新箭头按 x/y/z 三档显示，发 0.15.0**
+  版本 `0.14.0` → `0.15.0`，包含上一条的更新等级功能（z 黄色单箭头 / y 红色单箭头 + ✳ /
+  x 红色双箭头 + ✳，Host 在 `newer.level` 报等级）。只改 `package.json` 版本与文档版本行；
+  探针 574 项、`node --check` 两半通过；tag `0.15.0`。
+
 - `2026-12-31T10:50:00+08:00` · **功能（版本检查）：logo 更新箭头按更新等级分三档**
   （用户：「x y z 三个等级不同的显示；z 当前的黄色小箭头；y 红色箭头 + ✳ 提醒；x 双线红色箭头 + 提醒」）。
   Host 的 `summariseVersions` 在 `newer` 里加 `level`（按 semver major/minor/patch 判 x/y/z，预发布段不算更高档）；
@@ -560,7 +567,3 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
   探针 554 → **574 项**，字典 119 → **123 键**。改 `index.js` + `client.js` + `probe.mjs`（及文档）：
   **重启 dsh 生效**（只刷页面时 Host 还没报 level，会按 z 显示）。
 
-- `2026-12-27T12:00:00+08:00` · **发布（兼容）：DSH 0.4.0-rc.1 的 `engines.dsh` 范围放宽**
-  目标版本 `next=0.4.0-rc.1`（同时继续支持当前运行版 `0.3.0-rc.4`、`latest=0.3.0-rc.5`）。
-  只改 `package.json` 的 `engines.dsh`：`^0.3.0-rc.2` → `>=0.3.0-rc.2 <0.5.0-0`；无行为变更。
-  用 0.4.0-rc.1 的隔离 profile 启动验证通过；探针 554 项、`node --check` 两半通过。
