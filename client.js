@@ -135,8 +135,10 @@ window.__ModuleLoader__.load({
 		 * `sync` 指向当前这一轮的同步函数；`href()` 返回当前 manifest link 的 href。
 		 */
 		const manifestState = { sync: null, href: () => null };
-		/** logo 上的「有更新」箭头（向上）。 */
+		/** logo 上的「有更新」箭头（向上）；颜色/形状按更新等级（x/y/z）变。 */
 		const UPDATE_CLASS = 'dspro_update';
+		/** 箭头旁的「✳」提醒徽标（y/x 两级才画）。 */
+		const UPDATE_MARK_CLASS = 'dspro_updateMark';
 		/**
 		 * logo 旁的「已排程重启」徽标。
 		 *
@@ -568,9 +570,12 @@ window.__ModuleLoader__.load({
 			// 给了 `min-width:0`（并把 shrink 显式写回 1，别被别处的 `flex:none` 带歪）才会优雅省略号。
 			// chip 自己是 `flex:none`：宁可名字省略号，也不能把状态指示挤没 —— 它是「忙不忙」的唯一入口。
 			'.dspro_brandName{color:var(--dsw-alias-label-primary);font-size:20px;font-weight:600;line-height:24px;letter-spacing:.01em;min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}',
-			// logo 上的更新箭头：warn 色、不占额外行高（品牌行只有 24px 行盒）。
+			// logo 上的更新箭头：z 级 warn 色（现行样式）、y/x 级改 error 色；不占额外行高。
 			'.' + UPDATE_CLASS + '{box-sizing:border-box;display:inline-flex;align-items:center;flex:none;margin-left:6px;color:var(--dsw-alias-state-warn-primary);cursor:help}',
+			'.' + UPDATE_CLASS + '[data-level="y"],.' + UPDATE_CLASS + '[data-level="x"]{color:var(--dsw-alias-state-error-primary)}',
 			'.' + UPDATE_CLASS + ' svg{display:block}',
+			// y/x 两级的「✳」提醒：紧挨箭头的小徽标，同样走主题 error token。
+			'.' + UPDATE_MARK_CLASS + '{box-sizing:border-box;flex:none;margin-left:1px;color:var(--dsw-alias-state-error-primary);font-size:11px;font-weight:700;line-height:1;user-select:none;-webkit-user-select:none}',
 			// logo 旁的「已排程重启」徽标：warn 色的紧凑 pill，和「有更新」箭头同一档位置。
 			// 只占 16px 行高（品牌行是 24px 行盒）；`flex:none` 保证名字省略而不是徽标被挤掉。
 			'.' + ARM_CLASS + '{box-sizing:border-box;display:inline-flex;align-items:center;flex:none;margin-left:6px;padding:0 6px;border-radius:999px;background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-primary);font-size:11px;font-weight:600;line-height:16px;white-space:nowrap;cursor:help;user-select:none;-webkit-user-select:none}',
@@ -714,6 +719,10 @@ window.__ModuleLoader__.load({
 				channelStaleSuffix: '（记着，但这次没查到它的版本）',
 				updateHoverPrefix: 'dsh 有更新：',
 				updateHoverChannel: '通道 ',
+				updateLevelX: '大版本更新',
+				updateLevelY: '小版本更新',
+				updateLevelZ: '修订更新',
+				updateReminderPrefix: '✳ 提醒：',
 				modelGroupTitle: '输入框下方那一行',
 				modelGroupIntro: '官方在那里显示「N 轮 N 步 · tok/s」和 token 用量。本插件在同一行**右边并列**加一格：供应商 · 模型 · 思考档位；官方那两条原样保留。',
 				modelPillShow: '显示模型信息',
@@ -835,6 +844,10 @@ window.__ModuleLoader__.load({
 				channelStaleSuffix: ' (remembered, but no version found this time)',
 				updateHoverPrefix: 'dsh update available: ',
 				updateHoverChannel: 'channel ',
+				updateLevelX: 'major update',
+				updateLevelY: 'minor update',
+				updateLevelZ: 'patch update',
+				updateReminderPrefix: '✳ reminder: ',
 				modelGroupTitle: 'Composer stats row',
 				modelGroupIntro: 'The official UI shows “N turns N steps · tok/s” and token usage there. This plugin adds one cell on the SAME row, beside them: provider · model · thinking level — the two official pills stay untouched.',
 				modelPillShow: 'Show model info',
@@ -1496,13 +1509,60 @@ window.__ModuleLoader__.load({
 		versionStore.initChannel();
 
 		/**
+		 * 把 Host 报的更新等级规整成 `x` / `y` / `z`。
+		 *
+		 * 旧版 Host（或坏数据）没有 `level`：按 `z` 显示成原来的黄色小箭头 ——
+		 * 仍然提示「有更新」，但不凭空升级成红色警告（与「拿不到基准就不下结论」同一纪律）。
+		 * @param value - `newer.level`。
+		 * @returns `'x' | 'y' | 'z'`。
+		 */
+		function normalizeUpdateLevel(value) {
+			return value === 'x' || value === 'y' ? value : 'z';
+		}
+
+		/** 等级文案（设置页提示与悬停共用）。 */
+		function updateLevelLabel(t, level) {
+			if (level === 'x') return t('updateLevelX');
+			if (level === 'y') return t('updateLevelY');
+			return t('updateLevelZ');
+		}
+
+		/**
+		 * 造更新箭头图标：`x` 是**上下叠着的两个向上箭头**（双箭头），`y`/`z` 是单箭头。
+		 * 颜色由外层 `.dspro_update[data-level]` 的 `currentColor` 决定，不写死色值。
+		 * @param level - `'x' | 'y' | 'z'`。
+		 * @returns SVG 元素（走 `createSvg`，约束 30）。
+		 */
+		function buildUpdateArrow(level) {
+			const svg = createSvg('svg');
+			svg.setAttribute('viewBox', '0 0 16 16');
+			svg.setAttribute('width', '14');
+			svg.setAttribute('height', '14');
+			svg.setAttribute('fill', 'none');
+			// 双箭头的两道折线；单箭头沿用原路径（顶端一个箭头 + 竖直箭杆）。
+			const paths = level === 'x'
+				? ['M4 8.5 8 4.5l4 4', 'M4 13 8 9l4 4']
+				: ['M8 13V3.5M8 3.5 3.8 7.7M8 3.5l4.2 4.2'];
+			for (const d of paths) {
+				const path = createSvg('path');
+				path.setAttribute('d', d);
+				path.setAttribute('stroke', 'currentColor');
+				path.setAttribute('stroke-width', '1.6');
+				path.setAttribute('stroke-linecap', 'round');
+				path.setAttribute('stroke-linejoin', 'round');
+				svg.append(path);
+			}
+			return svg;
+		}
+
+		/**
 		 * 是否该在 logo 上标「有更新」：Host 报了新版本，且**当前版本读到了**。
 		 *
 		 * `current` 为 null 时（没找到 dsh 的 package.json）绝不标 —— 拿不到基准就没资格说
 		 * 「有更新」；那正是 2026-10-18 那个 bug 的形态（把 nvs 的 1.7.1 当 dsh 版本，
 		 * 于是永远「已是最新」，反过来也成立：基准不可信时任何结论都不可信）。
 		 * @param payload - versionStore 的载荷。
-		 * @returns 有可更新版本时返回 `{ version, tag }`，否则 null。
+		 * @returns 有可更新版本时返回 `{ version, tag, level }`，否则 null。
 		 */
 		function updateAvailable(payload) {
 			if (payload === null || typeof payload !== 'object' || payload.missing === true) return null;
@@ -1510,7 +1570,11 @@ window.__ModuleLoader__.load({
 			const newer = payload.newer;
 			if (newer === null || typeof newer !== 'object') return null;
 			if (typeof newer.version !== 'string' || newer.version === '') return null;
-			return { version: newer.version, tag: typeof newer.tag === 'string' ? newer.tag : '' };
+			return {
+				version: newer.version,
+				tag: typeof newer.tag === 'string' ? newer.tag : '',
+				level: normalizeUpdateLevel(newer.level)
+			};
 		}
 
 		/** 起一次版本轮询（apply 里调用；设置页不再自己查）。 */
@@ -1649,8 +1713,10 @@ window.__ModuleLoader__.load({
 				lines.push(h('p', { key: 'missingchannel', className: 'dspro_notice' },
 					t('channelMissingPrefix') + String(info.channelRequested ?? '?')));
 			} else if (info.newer !== null && info.newer !== undefined) {
+				const level = normalizeUpdateLevel(info.newer.level);
 				lines.push(h('p', { key: 'newer', className: 'dspro_notice' },
 					'⚠ ' + t('versionNewerLabel') + ' · ' + String(info.newer.version) + ' (' + String(info.newer.tag) + ') · '
+					+ updateLevelLabel(t, level) + ' · '
 					+ t('versionCurrentLabel') + ' ' + current + ' — ' + t('versionRestartHint')));
 			} else if (info.upToDate === true) {
 				lines.push(h('p', { key: 'uptodate', className: 'dspro_note' }, t('versionUpToDate')));
@@ -2574,6 +2640,7 @@ window.__ModuleLoader__.load({
 		function startBrandExtras(t) {
 			let nameNode = null;
 			let updateNode = null;
+			let updateLevel = '';
 			let armNode = null;
 			let observer = null;
 			let domTimer = null;
@@ -2603,6 +2670,7 @@ window.__ModuleLoader__.load({
 					updateNode.remove();
 					updateNode = null;
 				}
+				updateLevel = '';
 			};
 			const removeArm = () => {
 				if (armNode !== null) {
@@ -2671,27 +2739,30 @@ window.__ModuleLoader__.load({
 						updateNode.setAttribute('data-plugin', '@dongasai/dsh-setting-pro');
 						// 读屏不靠这个箭头（含义在 title 里），所以 aria-hidden。
 						updateNode.setAttribute('aria-hidden', 'true');
-						// 先建 svg 再 append（别用 firstChild 取回：假 DOM 没有这个属性，
-						// 而真实 DOM 里靠 firstChild 取回也只是绕路）。
-						// ⚠️ 必须走 createSvg（SVG 命名空间）：用 createElement 造出来的是 HTML 元素，
-						// 浏览器不会画它的 path，logo 处就只剩一块透明空白（约束 30）。
-						const svg = createSvg('svg');
-						svg.setAttribute('viewBox', '0 0 16 16');
-						svg.setAttribute('width', '14');
-						svg.setAttribute('height', '14');
-						svg.setAttribute('fill', 'none');
-						const path = createSvg('path');
-						path.setAttribute('d', 'M8 13V3.5M8 3.5 3.8 7.7M8 3.5l4.2 4.2');
-						path.setAttribute('stroke', 'currentColor');
-						path.setAttribute('stroke-width', '1.6');
-						path.setAttribute('stroke-linecap', 'round');
-						path.setAttribute('stroke-linejoin', 'round');
-						svg.append(path);
-						updateNode.append(svg);
+						updateLevel = '';
+					}
+					const level = pending.level;
+					updateNode.setAttribute('data-level', level);
+					if (updateLevel !== level) {
+						updateLevel = level;
+						// 换等级要换图标：清掉旧子节点再按等级重画（x 级双箭头 / 其余单箭头）。
+						for (const child of [...updateNode.children]) child.remove();
+						// ⚠️ 必须走 createSvg（SVG 命名空间，约束 30）：用 createElement 造出来的是
+						// HTML 元素，浏览器不会画它的 path，logo 处就只剩一块透明空白。
+						updateNode.append(buildUpdateArrow(level));
+						if (level !== 'z') {
+							const mark = document.createElement('span');
+							mark.className = UPDATE_MARK_CLASS;
+							mark.textContent = '✳';
+							mark.setAttribute('aria-hidden', 'true');
+							updateNode.append(mark);
+						}
 					}
 					const channel = String(versionStore.getChannel() ?? '');
-					const hover = t('updateHoverPrefix') + pending.version
+					const hover = (level === 'z' ? '' : t('updateReminderPrefix'))
+						+ t('updateHoverPrefix') + pending.version
 						+ (pending.tag === '' ? '' : ' (' + pending.tag + ')')
+						+ ' · ' + updateLevelLabel(t, level)
 						+ ' · ' + t('updateHoverChannel') + (channel === '' ? CHANNEL_DEFAULT : channel);
 					updateNode.setAttribute('title', hover);
 					if (updateAnchor.nextElementSibling !== updateNode) updateAnchor.insertAdjacentElement('afterend', updateNode);
@@ -3508,7 +3579,9 @@ window.__ModuleLoader__.load({
 				tabOfBlock,
 				versionStore,
 				updateAvailable,
+				normalizeUpdateLevel,
 				UPDATE_CLASS,
+				UPDATE_MARK_CLASS,
 				ARM_CLASS,
 				tabTitle: tabTitleState,
 				manifest: manifestState,

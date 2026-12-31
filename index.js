@@ -455,6 +455,25 @@ export function resolveDshVersion(options = {}) {
 }
 
 /**
+ * 更新等级：按 semver 的 major / minor / patch 三个位置区分（用户要的三档显示）。
+ *
+ * 只比较 core 三段，**预发布段不算升级等级**：`0.2.0-rc.2` → `0.2.0` 或
+ * `0.2.0-rc.3` 都还是 `z`（同一修订号内），只有 `y`/`x` 位置真的变大才算更高档。
+ * 解析不出返回 null（调用方本来也不会在有新版本时遇到，但别装作某个档位）。
+ * @param current - 当前版本。
+ * @param next - 候选新版本。
+ * @returns `'x' | 'y' | 'z' | null`。
+ */
+export function versionUpdateLevel(current, next) {
+	const left = parseVersion(current);
+	const right = parseVersion(next);
+	if (left === null || right === null) return null;
+	if (right.core[0] > left.core[0]) return 'x';
+	if (right.core[1] > left.core[1]) return 'y';
+	return 'z';
+}
+
+/**
  * 把「当前版本 + registry 的 dist-tags」整理成界面/工具要的结论。
  *
  * 关键取舍（dshmarket #867 踩过的同一个坑）：**不能只看 `latest`**。当前装的是
@@ -467,6 +486,7 @@ export function resolveDshVersion(options = {}) {
  *   （`latest` / `next` / `alpha` …）。**默认必须是 auto**：0.4.0 起就是这个行为，
  *   加通道选择不该偷偷改变既有结论（同 `AGENT_TOOLS_DEFAULT` 的纪律）。
  * @returns `{ tags[], channels[], channel, channelRequested, channelMissing, newest, newestTag, newer, line, comparable }`。
+ *   `newer` 带 `level`（`x`/`y`/`z`，见 `versionUpdateLevel`），界面据此换箭头样式。
  */
 export function summariseVersions(current, tags, channel) {
 	const entries = Object.entries(tags ?? {})
@@ -494,7 +514,11 @@ export function summariseVersions(current, tags, channel) {
 		channelMissing,
 		newest: newest === null ? null : newest.version,
 		newestTag: newest === null ? null : newest.tag,
-		newer: diff !== null && diff > 0 ? { version: newest.version, tag: newest.tag } : null,
+		newer: diff !== null && diff > 0 ? {
+			version: newest.version,
+			tag: newest.tag,
+			level: versionUpdateLevel(current, newest.version)
+		} : null,
 		// 通道缺失时既不是「有新版本」也不是「已是最新」，两个都不能 true。
 		upToDate: diff !== null && diff <= 0,
 		line: typeof lineVersion === 'string' ? { tag: label, version: lineVersion } : null,

@@ -21,7 +21,8 @@
 2. 提供**重启 dsh** 与**空闲后重启 dsh**，让 Host 半边插件的改动不必离开界面就能生效；
 3. 在界面上补两处官方没有的**只读信息**：机器名字顶替品牌区、
    以及输入框下方「性能与用量」那一行旁边的**「供应商 · 模型 · 思考档位」**；
-   另有 logo 处的**更新箭头**（所选通道有新版本时出现，向上）与**排程徽标**
+   另有 logo 处的**更新箭头**（所选通道有新版本时出现，向上；按更新等级分三档：
+   修订 z＝黄色单箭头、次版本 y＝红色单箭头 + ✳、主版本 x＝红色双箭头 + ✳）与**排程徽标**
    （空闲后重启已排程时出现，warn 色「已排程」；2026-10-19 用户报「排程重启时 logo 处没有提示」后补的）。
    机器名还顺带顶替**浏览器 tab 的 title**：`会话标题 — DeepSeek Harness` → `会话标题 — 机器名`
    （2026-11-01 用户报「host name 未修改浏览器 tab 的 title」后加；没名字时完全不动官方 title）；
@@ -39,7 +40,7 @@
 | Host | [index.js](index.js) | 七条 HTTP 路由（status/restart/schedule/cancel/version/machine/agent-tools）+ 三个模型工具（带**网关注册/注销**） + 重启引擎：用 **cgroup 叶子**判定宿主与单元名、空闲闸、把重启交给游离的 systemd 临时单元；状态里带 `startedAt`/`uptimeMs`/`dshVersion`/`machineName`/`runningSessions`（标题按 sessionId 缓存 30s，因为 `sessionTitle.get` 每次折全量事件）；版本检查查 npm dist-tags（缓存 6h）；机器名字与「开放给 agent」开关落 `$DSH_HOME/setting-pro.json`（一个文件两个键，共用同一套合并写） |
 | 浏览器 | [client.js](client.js) | 注入覆盖面板几何的 CSS、注册 `settings.section` 页（**三个分区 UI / Host / Agent**：尺寸三行 + 机器名字行 + 那一行开关｜Host 运维三行〔重启 / 空闲后重启 / 取消〕+ DSH 版本块｜开放给 agent）、轮询 Host 状态（设置页那两块共用一份 2s 轮询；`apply()` 里另起一份 **5s** 轮询给 logo 的排程徽标用）、`apply()` 里起一份版本轮询（5 分钟，设置页与 logo 箭头共用）、忙时二次确认、重连后按 `bootId` 判断「重启完成」。界面挂载各用一种官方机制，**判据都在硬性约束里，这里不重述**：品牌区顶替〔约束 18，失败退 DOM 兜底 19〕、tab title 顶替〔约束 29〕、那一行的模型格走 **list 槽并列**〔约束 22，数据源与时序 23〕 |
 | 装配 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | patch 插入条目 `id: setting-pro`；`dsh.bundle.patch` 指向 patch，`dsh.client` 声明 `platform` / `immediately` / `inject` |
-| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ **tab title 与 manifest 名字跟随机器名**（假 `document.title` + manifest link/meta：官方重写后重贴、清空恢复、卸载恢复；blob manifest、相对路径绝对化、apple-mobile-web-app-title 同步）+ **工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位当前会话**滚到容器正中**（几何版 + 兜底版）、可见/被遮、闪烁撤除、扁平/搜索态静默、卸载）+ **左侧栏宽度持久化**（hook layout actions + localStorage，拖拽写入、刷新/重开恢复）+ 产物形状，共 554 项；**不会真的重启、不出网、不写真实状态文件** |
+| 探针 | [probe.mjs](probe.mjs) | `node probe.mjs`：纯逻辑 + 路由/工具契约 + 版本比较/更新检查（假 fetch、假时钟）+ 机器名清洗与存取（假 fs）+ 浏览器组件假渲染 + **品牌区顶替与 DOM 兜底两条路**（假槽位/假 DOM）+ **模型格**（三段拼法与 id 退路、开关落盘与关掉后不渲染、挂不上时异常不外抛）+ **重启工具网关**（即时注册/注销、两个字段分开报）+ **设置页三分区**（归类、隔离、选中态跟随 store）+ **版本通道与更新箭头**（通道矩阵、切换不重打 registry、`updateAvailable` 不拿空基准判更新、**x/y/z 三档等级与箭头/✳ 徽标渲染**）+ **logo 排程徽标**（常驻轮询在 apply、无设置页也出现、忙/闲悬停、取消即撤）+ **tab title 与 manifest 名字跟随机器名**（假 `document.title` + manifest link/meta：官方重写后重贴、清空恢复、卸载恢复；blob manifest、相对路径绝对化、apple-mobile-web-app-title 同步）+ **工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位当前会话**滚到容器正中**（几何版 + 兜底版）、可见/被遮、闪烁撤除、扁平/搜索态静默、卸载）+ **左侧栏宽度持久化**（hook layout actions + localStorage，拖拽写入、刷新/重开恢复）+ 产物形状，共 574 项；**不会真的重启、不出网、不写真实状态文件** |
 
 浏览器半边仍由 `@deepseek-ai/dsh-client-modules` 扫描 Host loader 条目、挑出声明了 `dsh.client` 的包后送进浏览器 ——
 `index.js` 里 `export const inject` / `apply` 的**存在本身**就是那条 loader 条目。
@@ -107,9 +108,9 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 
 | 文件 | 角色 | 关键锚点 |
 | --- | --- | --- |
-| [index.js](index.js) | Host 半边 | `parseServiceUnit` / `resolveUnit` / `describeHost`（**能不能重启的判据**）/ `detectSupervisor`（仅展示用）/ `restartUnitArgv` / `createIdleWatch` / `formatDuration` / `parseVersion` / `compareVersions` / `resolveDshVersion` / `summariseVersions` / `createVersionChecker` / `stateFilePath` / `sanitizeMachineName` / `createMachineStore` / **`describeRunningSession`**（纯函数，探针直接测）、`runningSessions()`（`basename(header.cwd)` + 可选 `sessionTitle` + `TITLE_TTL_MS` 缓存）、`createRestartControl`（可注入 `machine` store，探针用假 fs）、`registerRoutes`、**`createToolGate`（网关注册/注销 + 实时视图）**、**`describeAgentTools`**（纯函数）、`registerTools`（改收 `register` 回调）、`inject`、`apply` |
-| [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **排程徽标** + 更新箭头）、`fetchStatus`**、**`startStatusSource`（apply 里的 5s `/status` 轮询，给排程徽标用）、`ARM_CLASS`**、**`startTabTitleSource`（浏览器 tab title 顶替产品名：机器名 store 订阅 + 2s 轮询 + title 元素 MutationObserver）**、**`versionStore`/`startVersionSource`/`updateAvailable`**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、**`startTreeTools`（工作区树快捷按钮：收起/展开二合一 + 定位当前会话，DOM 注入；`centerInBox`/`treeCenterScrollTop` 负责「滚到树容器垂直正中」）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
-| [probe.mjs](probe.mjs) | 静态回归探针 | **554 项 / 19 类**，写在 17 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 17）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛）、**tab title 与 manifest 名字跟随机器名**（假 `document.title` + manifest link/meta：重贴、清空恢复、blob manifest 绝对化、apple-mobile-web-app-title 同步）、**工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位可见/被遮/**滚到垂直正中**、闪烁撤除、扁平/搜索态静默、卸载）、**左侧栏宽度持久化**（hook layout actions + localStorage） |
+| [index.js](index.js) | Host 半边 | `parseServiceUnit` / `resolveUnit` / `describeHost`（**能不能重启的判据**）/ `detectSupervisor`（仅展示用）/ `restartUnitArgv` / `createIdleWatch` / `formatDuration` / `parseVersion` / `compareVersions` / `resolveDshVersion` / `summariseVersions` / `versionUpdateLevel`（x/y/z 等级） / `createVersionChecker` / `stateFilePath` / `sanitizeMachineName` / `createMachineStore` / **`describeRunningSession`**（纯函数，探针直接测）、`runningSessions()`（`basename(header.cwd)` + 可选 `sessionTitle` + `TITLE_TTL_MS` 缓存）、`createRestartControl`（可注入 `machine` store，探针用假 fs）、`registerRoutes`、**`createToolGate`（网关注册/注销 + 实时视图）**、**`describeAgentTools`**（纯函数）、`registerTools`（改收 `register` 回调）、`inject`、`apply` |
+| [client.js](client.js) | 浏览器半边 | `PANEL_SELECTOR`、`DEFAULTS`/`LIMITS`/`STEP`、`PANEL_CSS`、`PAGE_CSS`、`DICT`、`panelRow`、`opsPost`、`opsSummary`、`formatUptime`/`formatStartedAt`/`formatTags`、`fetchVersion`/`fetchMachine`、`HostOps`、`MachineNameBlock`、`VersionBlock`、**`MachineBrandMark`/`MachineBrandName`（品牌区顶替）、`startBrandReplacement`（priority -1 占位/撤销）、`startMachineNameSource`（名字来源）、`startBrandExtras`（DOM 兜底行 + **排程徽标** + 更新箭头）、`fetchStatus`**、**`startStatusSource`（apply 里的 5s `/status` 轮询，给排程徽标用）、`ARM_CLASS`**、**`startTabTitleSource`（浏览器 tab title 顶替产品名：机器名 store 订阅 + 2s 轮询 + title 元素 MutationObserver）**、**`versionStore`/`startVersionSource`/`updateAvailable`（带 level）/`normalizeUpdateLevel`/`updateLevelLabel`/`buildUpdateArrow`（x 双箭头、其余单箭头）/`UPDATE_MARK_CLASS`（✳ 提醒徽标）**、`useMachineName`、**`describeModelState`/`selectionOfProjection`（纯函数，探针直接测）、`modelPillStore`（开关 + localStorage）、`createModelStoreResolver`（带缓存的可选服务解析）、`mountModelPill`（list 槽并列注册 + 回调内 try）、`ModelUsagePill`/`ModelPillBlock`**、**`agentToolsSummary`/`agentToolsClass`（「开放给 agent」那行的文案与配色）**、**`settingsTabStore`/`tabOfBlock`/`AgentToolsBlock`（三分区）**、**`startTreeTools`（工作区树快捷按钮：收起/展开二合一 + 定位当前会话，DOM 注入；`centerInBox`/`treeCenterScrollTop` 负责「滚到树容器垂直正中」）**、`AdvancedSection`、`apply`、`probe`（仅给探针的纯件导出） |
+| [probe.mjs](probe.mjs) | 静态回归探针 | **574 项 / 19 类**，写在 17 个 `#region` 区块里（`grep -c '^// #region' probe.mjs` → 17）：cgroup 解析、supervisor 探测、单元优先级、命令构造、空闲状态机、产物形状、路由/工具契约、浏览器组件假渲染（含**品牌区顶替与 DOM 兜底两条路**）、宿主判据（describeHost）、最后启动时间、版本比较与更新检查（假 fetch/假时钟）、机器名字（假 fs）、**重启工具网关**（即时注册/注销、两个字段分开报）、**模型格**（三段拼法与内部 id 退路、开关落盘、注册抛错不外抛）、**tab title 与 manifest 名字跟随机器名**（假 `document.title` + manifest link/meta：重贴、清空恢复、blob manifest 绝对化、apple-mobile-web-app-title 同步）、**工作区树快捷按钮**（假树 DOM：收起/展开二合一、定位可见/被遮/**滚到垂直正中**、闪烁撤除、扁平/搜索态静默、卸载）、**左侧栏宽度持久化**（hook layout actions + localStorage） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 设计取舍（正文十一节，`grep -c '^## ' IMPLEMENTATION.md` → 12 含末尾「相关文件」） | 为什么用两个属性选择器覆盖几何、为什么不自己拉起进程、npx 判据坑、为什么看所有 dist-tag、为什么当前版本要先 realpath、为什么机器名用槽位 priority、那一行为什么并列而不顶替官方选择器、工具开关为什么能即时生效、一次「点重启」的完整路径、设置页为什么按读者分三栏、通道为什么在 Host 算而缓存只存 raw、logo 箭头为什么把轮询提到 apply、工作区树快捷按钮为什么 DOM 注入 / 收起展开为什么二合一 / 展开为什么逐轮（写在第 11 节的 `### 6.`） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch | `insert: [{id: setting-pro, name: '@dongasai/dsh-setting-pro'}]` |
 | [package.json](package.json) | manifest | `dsh.bundle.patch`、`dsh.client.{platform,immediately,inject}`（inject 里多了 `@deepseek-ai/dsh-client-ui-layout`） |
@@ -154,7 +155,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 ## 测试策略
 
 **没有前端测试环境，也没有真的重启可以在仓库里跑通**：能自动验的只有宿主侧纯逻辑与契约，
-那正是 `probe.mjs` 覆盖的 **19 类**（554 项，含「探针自己与环境隔离」这一条），分布在 17 个 `#region` 区块里
+那正是 `probe.mjs` 覆盖的 **19 类**（574 项，含「探针自己与环境隔离」这一条），分布在 17 个 `#region` 区块里
 （`grep -c '^// #region' probe.mjs` → 16，其中第 8 块之后紧跟一块 `8c`、再一块 `8b`）。**类号与区块号不是一一对应**，
 照实际位置说：第 13 类（左上角显示）、第 16 类（tab title）与第 18 类（工作区树快捷按钮）都写在第 8 块内部；
 第 17 类（文档自洽）与第 14 类同在区块 13，而第 14 类的**客户端**断言反而写在区块 14 里面。
@@ -470,15 +471,21 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
     ③ 老宿主上它抛错时按 403 拒绝，绝不放过请求。探针第 6/7 类钉住「有函数时 403 / 无函数时 200 且七条
     auth=required」。**别再改回无条件调用。**
 
+34. **更新等级由 Host 按 semver 的 major / minor / patch 判定，界面三档显示**：`summariseVersions` 在
+    `newer` 里带 `level: 'x' | 'y' | 'z'`（x=主版本变化、y=次版本变化、z=修订号内变化，预发布段不算更高档）；
+    浏览器只照等级换样式：**z＝黄色单箭头（现行）**、**y＝红色单箭头 + ✳**、**x＝红色双箭头（上下叠）+ ✳**，
+    y/x 悬停带「✳ 提醒：」与等级文案。**旧版 Host 没报 level（或坏值）一律退回 z**，不许把未知显示成红色
+    警告，也不许隐藏箭头；设置页的「有新版本」行同样带等级。双/单箭头仍走 `createSvg()`（约束 30）。
+
 ## AI 使用指引
 
 - 改 `index.js` 之前先读本文件「硬性约束」1–8；改 `client.js` 之前先读约束 9–14，动版本检查再看 15–17，
   动机器名 / logo 标签看 18–20，动状态文件读写看 21，动那一行的模型格看 22–23，动「开放给 agent」开关看 24，
   动版本判定看 25，改 `status()` 字段看 26，**动 `probe.mjs` 看 27**，**把任何显示改成 React 槽位组件看 28**，
   **动浏览器 tab title 看 29**，**手写 DOM 图标（svg/path）看 30**，**动「定位当前会话」的滚动看 31**，
-  **动左侧栏宽度持久化 / 读任何 cordis 服务看 32**，**动路由准入看 33**。
+  **动左侧栏宽度持久化 / 读任何 cordis 服务看 32**，**动路由准入看 33**，**动更新等级/箭头样式看 34**。
 - **新增硬性约束要同时改三处**：本文件那条的编号、上面这条「改哪一半看哪几条」的编号区间、README 与 IMPLEMENTATION「相关文件」表里「N 条硬性约束」的计数（2026-10-18 加约束 28 时就漏了后两处）。
-- 改完**必须**跑 `node probe.mjs`（554 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
+- 改完**必须**跑 `node probe.mjs`（574 项）+ `node --check` 两半；探针只证明「开火之前的形状对」，
   **不证明重启真的能成功、也不真的查 registry / 不真的写状态文件**（分别用假 ctx、假 fetch、假 fs）。
 - 本会话的 bash 在 bwrap 沙箱里：`systemctl --user` 连不上 user bus（`Failed to connect to bus`），
   `/proc/<宿主 pid>` 也看不到。所以**不要在沙箱里试着重启 dsh** —— 这也是本插件必须把重启放在
@@ -528,7 +535,7 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 
 ## 变更记录 (Changelog)
 
-**完整变更史（34 条，从 init-architect 首次生成到当前）在 [CHANGELOG.md](CHANGELOG.md)** ——
+**完整变更史（35 条，从 init-architect 首次生成到当前）在 [CHANGELOG.md](CHANGELOG.md)** ——
 逐条原始记录照搬、不改写，含当时写错的数字与被后续推翻的结论。
 本节只留**最近两条**与**改文档时的连带项**：历史条目里的现场数字（探针项数 / 行数 / 字典键数 / 字号）
 都是当时快照，**别照着旧条目改代码**，一律以代码与 `node probe.mjs` 当前输出为准。
@@ -539,22 +546,21 @@ IMPLEMENTATION / AGENTS / CHANGELOG）+ `.gitignore` + `.agents/index.json`。
 | 动了什么 | 必须同时改 |
 | --- | --- |
 | `control.status()` 的字段 | README「线上协议」那一行的字段清单（**约束 26**，探针双向断言会红） |
-| 新增/删除用户可见文案 | `DICT` 的 **zh 与 en 两份**（键数不等即探针失败，现各 **119** 键） |
+| 新增/删除用户可见文案 | `DICT` 的 **zh 与 en 两份**（键数不等即探针失败，现各 **123** 键） |
 | 新增路由 | 约束 6 与 README 协议表的「N 条路由」计数、`registerRoutes` 的断言（探针第 6 类） |
 | 新增 localStorage 键 | 约束 9 的「（**六个**）」计数 + README 偏好表 |
 | 新增硬性约束 | **三处**：本文件那条的编号、「改哪一半看哪几条」的编号区间、README 与 IMPLEMENTATION「相关文件」表里「N 条硬性约束」的计数（加约束 28 时漏了后两处） |
 | 发版 | `package.json` 的 `version` + 新 tag + README 版本行 + 本文件版本阶梯 + CHANGELOG 新条目 |
 
-- `2026-12-16T18:55:00+08:00` · **修复（兼容）：DSH 0.3.0-rc.2 下七条路由全部 400，设置页/机器名/重启失灵**
-  （用户问「本插件关闭了么」；实测不是被禁用，而是 `ctx.connection.requestRejection` 已被 0.2.2-rc.2 移除，
-  `rejected()` 抛 `TypeError` 后被 webServer 兜成 `400` 空响应）。修复：七条路由显式声明 `auth: 'required'`，
-  准入交给 webServer；`rejected()` 只在老宿主的 `requestRejection` 确实是函数时调用（抛错按 403）。
-  探针 551 → **554 项**。只改 `index.js` / `probe.mjs`（及文档）→ **重启 dsh** 生效。
+- `2026-12-31T10:50:00+08:00` · **功能（版本检查）：logo 更新箭头按更新等级分三档**
+  （用户：「x y z 三个等级不同的显示；z 当前的黄色小箭头；y 红色箭头 + ✳ 提醒；x 双线红色箭头 + 提醒」）。
+  Host 的 `summariseVersions` 在 `newer` 里加 `level`（按 semver major/minor/patch 判 x/y/z，预发布段不算更高档）；
+  client 按 level 换 `data-level` 与图标：z 黄色单箭头（原样）、y 红色单箭头 + ✳、x 红色双箭头（上下叠）+ ✳；
+  y/x 悬停多「✳ 提醒：」与等级文案；旧版 Host 没给 level 时退回 z。设置页的「有新版本」行也带等级。
+  探针 554 → **574 项**，字典 119 → **123 键**。改 `index.js` + `client.js` + `probe.mjs`（及文档）：
+  **重启 dsh 生效**（只刷页面时 Host 还没报 level，会按 z 显示）。
 
-- `2026-12-13T09:50:00+08:00` · **修复（工作区树）：定位当前会话在扁平树/无标记场景下点了没效果**
-  （用户报：「定位当前会话 ,我点击没效果 ,比如现在点击就没效果」；live 页面实测定位）。真实 DSH 工作区树是
-  **扁平 DOM**（层级靠 `padding-left`），旧 `collectRows` 按 DOM 嵌套算深度导致 46 个组全是 depth 0，step 3 直接退出；
-  且折叠直含当前会话的分组按官方规则拿不到 `folderActive`，旧逻辑无选中行/无标记就静默停手。
-  修复：`collectRows` 优先按 `padding-left` 排名算逻辑深度；`isMarked` 放宽为包含 `folderActive`；step 3 在无标记直接子组时
-  逐轮试探展开（命中即停）并兜底深层折叠组；暴露 `window.__dsproTree`。探针 549 → **551 项**。
-  只改 `client.js` / `probe.mjs`（及文档）→ **刷新页面**即生效。
+- `2026-12-27T12:00:00+08:00` · **发布（兼容）：DSH 0.4.0-rc.1 的 `engines.dsh` 范围放宽**
+  目标版本 `next=0.4.0-rc.1`（同时继续支持当前运行版 `0.3.0-rc.4`、`latest=0.3.0-rc.5`）。
+  只改 `package.json` 的 `engines.dsh`：`^0.3.0-rc.2` → `>=0.3.0-rc.2 <0.5.0-0`；无行为变更。
+  用 0.4.0-rc.1 的隔离 profile 启动验证通过；探针 554 项、`node --check` 两半通过。

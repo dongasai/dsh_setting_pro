@@ -3,6 +3,7 @@
 把 DSH Web 的**设置弹窗**从官方写死的 `800 × 800` 放大（开箱 `1180 × 920`），并把三件 Host 运维的事
 收进 **「设置 → 高级设置」** 这一页：**重启 dsh**、**空闲后重启**、**最后启动时间**，
 外加 **dsh 版本 / 更新提示**（可选 latest / next / alpha 通道，有新版本时 logo 处出现向上箭头；
+按更新等级分三档：**修订 z＝黄色单箭头**、**次版本 y＝红色单箭头 + ✳**、**主版本 x＝红色双箭头 + ✳**；
 排程重启期间 logo 旁另有一个 warn 色「已排程」徽标）
 与 **机器名字**（直接顶替左上角品牌区，**并顶掉浏览器 tab 标题里的产品名**），以及输入框下方那一行的**「供应商 · 模型 · 思考档位」**。
 左侧栏工作区会话树的分区头另有两个小按钮（**一键收起/展开全部分组** + **一键定位当前会话**）。
@@ -39,7 +40,7 @@
 | 空闲后重启 | 同页 → **Host** → 空闲后重启 / 取消排程 | 所有会话空闲 10 秒后自动重启；重复点击是幂等的（不重置计时） |
 | 排程重启提示 | 左上角 logo 旁（**排程期间**） | warn 色「已排程」小徽标：排完程关掉设置页、刷新页面、或由 agent 排程都看得到；悬停写「已静默 N 秒 / 10 秒」或「仍有 N 个会话在运行」；取消排程即消失 |
 | 最后启动时间 | 同页状态行 | `最后启动 <时刻>（已运行 …）`，与 `bootId` 一起用来确认「重启完成了」 |
-| dsh 版本 / 更新提示 | 同页 → **Host** → DSH 版本 | 打开页面起 5 分钟轮询 npm dist-tags（Host 侧缓存 6h）；**可**选 `auto` / `latest` / `next` / `alpha` 等通道，按所选通道判断有没有新版，有就提示并**在 logo 处显示向上箭头** |
+| dsh 版本 / 更新提示 | 同页 → **Host** → DSH 版本 | 打开页面起 5 分钟轮询 npm dist-tags（Host 侧缓存 6h）；**可**选 `auto` / `latest` / `next` / `alpha` 等通道，按所选通道判断有没有新版，有就提示并**在 logo 处显示向上箭头**；箭头按 semver 等级分三档：**修订 z＝黄色单箭头**、**次版本 y＝红色单箭头 + ✳ 提醒**、**主版本 x＝红色双箭头 + ✳ 提醒**（旧版 Host 没报等级时退回 z） |
 | 机器名字 | 同页 → **UI** → 机器名字 | 存 Host；保存后**直接顶替左上角品牌区**（官方 logo 让位），清空则官方 logo 回来；**同时顶掉浏览器 tab 标题的产品名**：`会话 — DeepSeek Harness` → `会话 — 机器名` |
 | 工作区树快捷按钮 | 左侧栏工作区会话树**分区头**（搜索框那一行右侧） | 两个小按钮（DOM 注入，不动官方树）：**收起/展开二合一**（有分组展开着就「收起全部分组」，全折就「展开全部分组」）+ **定位当前会话**（把当前会话滚到**树滚动的正中**（不是贴顶/贴底）并闪烁高亮；被折叠的祖先会先逐层展开）。rail 模式 / 扁平分组 / 搜索结果态下没有这个分区头，按钮**不出现** |
 | 左侧栏宽度 | 左侧栏的拖拽边缘（无界面控件） | 拖动改宽度后**自动记住**（`dsh.setting-pro.sidebarWidth`，264–420）；刷新页面 / 关掉侧栏再打开都回到你的宽度。只记「用户拖出来的宽度」，折叠状态不落盘 |
@@ -145,13 +146,14 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 左上角 logo 行（**排程重启**期间多一个「已排程」徽标；有新版本时多一个向上箭头）：
 
 ```
-[ logo / 机器名 ]  [已排程]  ↑
-                    │        └ 有新版本时的向上箭头（悬停写版本与所选通道）
+[ logo / 机器名 ]  [已排程]  ↑ / ↑✳ / ⇈✳
+                    │        └ 有新版本时的向上箭头：z=黄色单箭头、y=红色单箭头+✳、x=红色双箭头+✳
+                    │          （悬停写更新等级、版本、所选通道；y/x 带「✳ 提醒：」）
                     └ 排程重启期间出现（悬停写「已静默 N 秒 / 10 秒」或「仍有 N 个会话」）
 ```
 
 设了机器名字后，**品牌区（logo 那一行）被机器名取代**（20px 加粗）；没设名字、或点了「清除」，官方 logo 照旧。
-有新版本时，品牌区**后面**再跟一个向上的箭头；排程重启期间，品牌区后面还会出现 warn 色的「已排程」徽标。
+有新版本时，品牌区**后面**再跟一个向上的箭头（样式按上文的更新等级三档）；排程重启期间，品牌区后面还会出现 warn 色的「已排程」徽标。
 侧边栏折叠成 rail 时它们与名字都不显示（官方本来也不渲染品牌名）。
 
 **浏览器 tab 的标题**也会跟着机器名变（2026-11-01 加）：官方按会话写 `会话 — DeepSeek Harness`，
@@ -196,7 +198,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | [client.js](client.js) | 浏览器半边：面板几何覆盖、`settings.section` 设置页（含「开放给 agent」开关）、品牌区顶替、DOM 兜底、状态轮询（设置页 2s + logo 排程徽标 5s）、排程徽标、那一行的模型格、浏览器 tab 标题顶替、工作区树快捷按钮（DOM 注入）、左侧栏宽度持久化（hook `ctx.layout.panels`，只读时退 DOM 观察） |
 | [cordis.patch.yml](cordis.patch.yml) | bundle patch：只 `insert` 一行 `id: setting-pro` |
 | [package.json](package.json) | manifest：`dsh.bundle.patch` 指向 patch；`dsh.client` 声明 `platform/immediately/inject` |
-| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**554 项**，不出网、不写真实状态文件 |
+| [probe.mjs](probe.mjs) | 静态回归探针：`node probe.mjs`，**574 项**，不出网、不写真实状态文件 |
 | [README.md](README.md) / [IMPLEMENTATION.md](IMPLEMENTATION.md) / [AGENTS.md](AGENTS.md) | 怎么用 / 为什么 / 给 agent 的约束 |
 
 **Host 半边注入的服务**（`index.js`）：`webServer`（挂路由与准入）、`connection`（老宿主的手工信任围栏；0.2.2-rc.2 起准入由 webServer 的 `auth` 策略完成）、
@@ -230,7 +232,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:3080/s
 | `/setting-pro/restart` | POST | `{force?: true}` | `200 {ok:true, transientUnit, unit, fireAt, delaySec}` ／ `409 {code:'busy', runningCount, running[]}` ／ `501 {code:'unsupported-host', message}` ／ `500 {code:'spawn-failed', message}` |
 | `/setting-pro/schedule` | POST | `{}` | `200 {ok:true, armed:true, busy, running[], quietWindowMs}`；已排程时 `{already:true}`（幂等） |
 | `/setting-pro/cancel` | POST | `{}` | `200 {ok:true, armed:false}` |
-| `/setting-pro/version` | GET（`?refresh=1` 强制重查；`?channel=alpha` 按所选通道给结论，缺省 `auto`） | — | `{package, registry, ttlMs, current, currentSource, currentPath, tags[{tag,version}], channels[], channel, channelRequested, channelMissing, newest, newestTag, newer, upToDate, line, comparable, checkedAt, attemptAt, error}` |
+| `/setting-pro/version` | GET（`?refresh=1` 强制重查；`?channel=alpha` 按所选通道给结论，缺省 `auto`） | — | `{package, registry, ttlMs, current, currentSource, currentPath, tags[{tag,version}], channels[], channel, channelRequested, channelMissing, newest, newestTag, newer{version,tag,level}, upToDate, line, comparable, checkedAt, attemptAt, error}` |
 | `/setting-pro/agent-tools` | GET / POST | GET 无体；POST `{enabled}`（**只认布尔**） | GET `{enabled, exposed, names[], path, error}`；POST `200 {ok:true, enabled, exposed, names[]}` ／ `400 {code:'bad-request'}` ／ `500 {code:'write-failed'}`。`enabled` 是开关值、`exposed` 是**实际注册状态**（改完即时生效，不用重启） |
 | `/setting-pro/machine` | GET / POST | GET 无体；POST `{name}`（空串＝清除） | GET `{name, path, error, maxLength}`；POST `200 {ok:true, name, path, maxLength}` ／ `400 {code:'bad-request'}` ／ `500 {code:'write-failed'}` |
 
@@ -301,7 +303,7 @@ curl -s -X POST -H 'content-type: application/json' \
 ### 命令行能覆盖的部分
 
 ```bash
-# 0) 静态回归探针：554 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
+# 0) 静态回归探针：574 项（宿主判据 / 命令构造 / 空闲状态机 / 路由契约 / 版本比较与更新检查 /
 #    机器名与开关的清洗存取（假 fs，不碰 ~/.dsh）/ 组件渲染 / 品牌区顶替与 DOM 兜底 /
 #    浏览器 tab 标题顶替 / 设置页三分区（归类 · 隔离 · 选中态跟随 store）/ 版本通道（通道矩阵、切换不重打 registry、
 #    空基准不判更新）/ 模型格（三段拼法、id 退路、开关落盘、挂不上时不冒异常）/
@@ -392,7 +394,9 @@ DSH 版本四条：
       选 `latest` 与选 `alpha` 得到的结论**可以不同**（本机 `latest` = 当前版本 → 已是最新；
       `alpha` 更新 → 有新版本）；选一个 registry 里没有的通道会明说「这个通道没有发布过」，
       **不会**骗你说「已是最新」；
-- [ ] 有更新时，**左上角 logo 旁出现一个向上箭头**（悬停写「dsh 有更新：<版本> (<通道>) · 通道 <所选通道>」）；
+- [ ] 有更新时，**左上角 logo 旁出现一个向上箭头**；按更新等级分三档：
+      **修订 z＝黄色单箭头**、**次版本 y＝红色单箭头 + ✳**、**主版本 x＝红色双箭头 + ✳**
+      （悬停写「dsh 有更新：<版本> (<通道>) · <等级> · 通道 <所选通道>」，y/x 前面多「✳ 提醒：」）；
       切到没有更新的通道后箭头消失；
 - [ ] 「更新通道」的选择**存得住**：选完关掉设置页再打开、或刷新页面，下拉仍停在**你选的那条**；
       就算那条这次没在 registry 里查到（例如断网），下拉里也留着它并标注「记着，但这次没查到它的版本」，
@@ -456,9 +460,9 @@ DSH 版本四条：
 | --- | --- |
 | [index.js](index.js) | Host 半边（1537 行） |
 | [client.js](client.js) | 浏览器半边（3546 行） |
-| [probe.mjs](probe.mjs) | 静态回归探针（554 项） |
+| [probe.mjs](probe.mjs) | 静态回归探针（574 项） |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | 为什么这么实现 |
-| [AGENTS.md](AGENTS.md) | 给 agent 的约束（33 条硬性约束、改动连带项） |
+| [AGENTS.md](AGENTS.md) | 给 agent 的约束（34 条硬性约束、改动连带项） |
 | [CHANGELOG.md](CHANGELOG.md) | 完整变更史（逐条原始记录，含当时写错的数字与被推翻的结论） |
 | [.agents/index.json](.agents/index.json) | 仓库扫描索引（模块、覆盖率、缺口、下一步） |
 | [cordis.patch.yml](cordis.patch.yml) / [package.json](package.json) | bundle patch 与 manifest |

@@ -35,6 +35,7 @@ import {
 	sanitizeMachineName,
 	stateFilePath,
 	summariseVersions,
+	versionUpdateLevel,
 	DSH_PACKAGE,
 	DSH_VERSION_ENV,
 	AGENT_TOOLS_DEFAULT,
@@ -1121,7 +1122,7 @@ const versionRouteState = {
 		channelMissing: false,
 		newest: '0.2.1-alpha.5',
 		newestTag: 'alpha',
-		newer: { version: '0.2.1-alpha.5', tag: 'alpha' },
+		newer: { version: '0.2.1-alpha.5', tag: 'alpha', level: 'z' },
 		upToDate: false,
 		comparable: true,
 		checkedAt: Date.now(),
@@ -1371,6 +1372,61 @@ check('排程徽标: 读屏也能拿到同一句说明',
 	armedBadge !== null && armedBadge.getAttribute('aria-label') === armedBadge.getAttribute('title'));
 check('排程徽标: 「有更新」箭头排在徽标后面（两个都在时不打架）',
 	armBadge() !== null && updateArrowNode() !== null && armBadge().nextElementSibling === updateArrowNode());
+
+// —— 更新箭头的三个等级（x=主版本 / y=次版本 / z=修订）——
+// 用户要的显示：z 黄色单箭头；y 红色单箭头 + ✳；x 红色双箭头（上下叠）+ ✳。
+// 等级来自 Host 的 `newer.level`；这里通过 versionStore 换载荷，走真实的 sync → 重画路径。
+const arrowMark = (node) => node === null ? null : (node.querySelectorAll('.dspro_updateMark')[0] ?? null);
+const arrowPaths = (node) => node === null ? [] : node.querySelectorAll('path');
+const zArrow = updateArrowNode();
+equal('更新箭头: z 级 data-level=z', zArrow === null ? null : zArrow.getAttribute('data-level'), 'z');
+check('更新箭头: z 级是单箭头、不加 ✳ 徽标', arrowPaths(zArrow).length === 1 && arrowMark(zArrow) === null);
+check('更新箭头: z 级悬停写明修订更新', zArrow !== null && String(zArrow.getAttribute('title')).includes('修订更新'));
+
+versionRouteState.payload.current = '0.2.0';
+versionRouteState.payload.newer = { version: '0.3.0', tag: 'latest', level: 'y' };
+await clientModule.probe.versionStore.refresh(false);
+await new Promise((resolve) => setTimeout(resolve, 200)); // 等 120ms 防抖
+const yArrow = updateArrowNode();
+equal('更新箭头: y 级 data-level=y', yArrow === null ? null : yArrow.getAttribute('data-level'), 'y');
+check('更新箭头: y 级仍是单箭头 + ✳ 徽标', arrowPaths(yArrow).length === 1 && arrowMark(yArrow) !== null
+	&& arrowMark(yArrow).textContent === '✳');
+check('更新箭头: y 级悬停带提醒与小版本说明', yArrow !== null
+	&& String(yArrow.getAttribute('title')).includes('✳ 提醒：')
+	&& String(yArrow.getAttribute('title')).includes('小版本更新'));
+
+versionRouteState.payload.newer = { version: '1.0.0', tag: 'latest', level: 'x' };
+await clientModule.probe.versionStore.refresh(false);
+await new Promise((resolve) => setTimeout(resolve, 200));
+const xArrow = updateArrowNode();
+equal('更新箭头: x 级 data-level=x', xArrow === null ? null : xArrow.getAttribute('data-level'), 'x');
+check('更新箭头: x 级是双箭头（两个 path）+ ✳ 徽标', arrowPaths(xArrow).length === 2 && arrowMark(xArrow) !== null
+	&& arrowMark(xArrow).textContent === '✳');
+check('更新箭头: x 级悬停带提醒与大版本说明', xArrow !== null
+	&& String(xArrow.getAttribute('title')).includes('✳ 提醒：')
+	&& String(xArrow.getAttribute('title')).includes('大版本更新'));
+check('更新箭头: 旧版 Host 没给 level 时退回 z（仍提示、不装成红色警告）',
+	clientModule.probe.normalizeUpdateLevel(undefined) === 'z'
+	&& clientModule.probe.updateAvailable({ current: '0.2.0', newer: { version: '0.3.0', tag: 'latest' } }).level === 'z');
+check('更新箭头: 等级配色走主题 token（z=warn、y/x=error、✳=error，不写死色值）', (() => {
+	const baseCss = /UPDATE_CLASS \+ '\{([^']*)'/.exec(clientSource)?.[1] ?? '';
+	const levelCss = /UPDATE_CLASS \+ '\[data-level="y"\],\.' \+ UPDATE_CLASS \+ '\[data-level="x"\]\{([^']*)'/.exec(clientSource)?.[1] ?? '';
+	const markCss = /UPDATE_MARK_CLASS \+ '\{([^']*)'/.exec(clientSource)?.[1] ?? '';
+	return baseCss.includes('color:var(--dsw-alias-state-warn-primary)')
+		&& levelCss.includes('color:var(--dsw-alias-state-error-primary)')
+		&& markCss.includes('color:var(--dsw-alias-state-error-primary)')
+		&& !/#[0-9a-f]{3,8}/iu.test(baseCss + levelCss + markCss);
+})());
+check('更新箭头: 双箭头/单箭头仍走 createSvg（SVG 命名空间，约束 30）',
+	clientSource.includes("function buildUpdateArrow(level)")
+	&& clientSource.includes("const svg = createSvg('svg')")
+	&& !/createElement\('path'\)/u.test(clientSource.split('\n').filter((line) => !/^\s*(\/\/|\*)/u.test(line)).join('\n')));
+
+// 还原成初始载荷，免得后面的检查读到「1.0.0 有更新」
+versionRouteState.payload.current = '0.2.0-rc.2';
+versionRouteState.payload.newer = { version: '0.2.1-alpha.5', tag: 'alpha', level: 'z' };
+await clientModule.probe.versionStore.refresh(false);
+await new Promise((resolve) => setTimeout(resolve, 200));
 
 clientModule.probe.hostStatusStore.set({ armed: true, busy: true, quietMs: 0, runningCount: 2 });
 await new Promise((resolve) => setTimeout(resolve, 200));
@@ -2192,6 +2248,15 @@ const summary = summariseVersions('0.2.0-rc.2', REAL_TAGS);
 equal('summariseVersions: 取到最高版本', summary.newest, '0.2.1-alpha.5');
 equal('summariseVersions: 并指出它挂在哪个 tag', summary.newestTag, 'alpha');
 check('summariseVersions: 只盯 latest 会漏（这里判出有更新）', summary.newer !== null && summary.newer.version === '0.2.1-alpha.5');
+// 更新等级（x=主版本 / y=次版本 / z=修订）：界面据此换箭头样式，0.2.0-rc.2 → 0.2.1-alpha.5 只动修订号。
+equal('summariseVersions: newer 带等级（只动修订号 → z）', summary.newer.level, 'z');
+equal('versionUpdateLevel: x=主版本变化', versionUpdateLevel('0.2.0', '1.0.0'), 'x');
+equal('versionUpdateLevel: y=次版本变化', versionUpdateLevel('0.2.0', '0.3.0'), 'y');
+equal('versionUpdateLevel: z=修订变化', versionUpdateLevel('0.2.0', '0.2.1'), 'z');
+equal('versionUpdateLevel: 预发布段不算更高档（0.2.0-rc.2 → 0.2.0 仍是 z）', versionUpdateLevel('0.2.0-rc.2', '0.2.0'), 'z');
+equal('versionUpdateLevel: 缺基准/坏数据返回 null', versionUpdateLevel('garbage', '1.0.0'), null);
+equal('summariseVersions: 次版本更新标 y', summariseVersions('0.2.0', { latest: '0.3.0' }).newer.level, 'y');
+equal('summariseVersions: 主版本更新标 x', summariseVersions('0.2.0', { latest: '1.0.0' }).newer.level, 'x');
 equal('summariseVersions: 当前同线 tag（rc）不存在时 line 为 null', summary.line, null);
 const sameLine = summariseVersions('0.2.0-rc.2', { latest: '0.2.0-rc.2', rc: '0.2.0-rc.3' });
 equal('summariseVersions: 同线 tag 有值就给出 line', JSON.stringify(sameLine.line), JSON.stringify({ tag: 'rc', version: '0.2.0-rc.3' }));
@@ -2216,7 +2281,7 @@ const checker = createVersionChecker({
 const first = await checker.get();
 equal('checker: 首次查询打了一次 registry', fetchCount, 1);
 equal('checker: 报出 current', first.current, '0.2.0-rc.2');
-check('checker: 报出有更新（alpha 通道）', first.newer !== null && first.newer.tag === 'alpha');
+check('checker: 报出有更新（alpha 通道）', first.newer !== null && first.newer.tag === 'alpha' && first.newer.level === 'z');
 await checker.get();
 equal('checker: TTL 内不再打 registry（缓存生效）', fetchCount, 1);
 versionClock += VERSION_TTL_MS + 1;
